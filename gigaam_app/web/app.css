@@ -363,6 +363,7 @@ button.small { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 7p
 #speaker-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .check-line { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .check-line input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.check-line.off { opacity: 0.5; }
 .sg-card {
   position: absolute; z-index: 6; width: min(420px, calc(100% - 16px)); padding: 8px;
   background: var(--card); border: 1px solid var(--card-line); border-radius: 10px; box-shadow: var(--shadow);

@@ -8,7 +8,8 @@ import pytest
 from gigaam_app.asr import Word
 from gigaam_app.engine import Segment, Transcript
 from gigaam_app.outputs import clock, ends_sentence, json_text, llm_text, markdown_escape, markdown_text, output_paths, plain_text, \
-    srt_text, srt_words_text, subtitle_cues, timestamped_text, word_cues, write_outputs
+    srt_text, srt_words_text, subtitle_cues, timestamped_text, word_cues, write_outputs, bare_word, \
+    without_punctuation
 
 
 def make_transcript(source="talk.mp3"):
@@ -255,6 +256,51 @@ def test_write_outputs_creates_files_without_leftovers(tmp_path):
         "Привет. Как дела?\nХорошо спасибо.\n".encode("utf-8")
     assert sorted(path.name for path in (tmp_path / "out").iterdir()) == \
         ["talk-transcript.srt", "talk-transcript.txt"]
+
+
+# ------------------------------------------- subtitles without punctuation (owner 2026-11-28)
+
+@pytest.mark.parametrize("word, bare", [
+    ("работа,", "работа"), ("дела?", "дела"), ("Привет.", "Привет"), ("«так»", "так"),
+    ("(ну)", "ну"), ("—", ""), ("-", ""), ("...", ""), ("слово…", "слово"),
+    ("что-нибудь", "что-нибудь"), ("поло-", "поло"), ("don't", "don't"), ("'quoted'", "quoted"),
+    ("2,5", "2,5"), ("10:30.", "10:30"), ("3.14,", "3.14"), ("50%", "50%"), ("C#", "C#"), ("TCP/IP", "TCP/IP"),
+])
+def test_bare_word(word, bare):
+    assert bare_word(word) == bare
+
+
+def test_without_punctuation_drops_words_that_were_only_marks():
+    assert without_punctuation("Ну — это, наверное, всё...") == "Ну это наверное всё"
+
+
+def test_subtitles_without_punctuation_keep_capitals_cue_breaks_and_speaker_names():
+    assert [text for _, _, text in subtitle_cues(spoken_transcript(), punctuation=False)] == \
+        ["Анна: Привет Как дела", "Говорящий 2: Хорошо", "Анна: А у тебя", "Тоже"]
+    # The cues break where the punctuated ones do.
+    assert [cue[:2] for cue in subtitle_cues(spoken_transcript(), punctuation=False)] == \
+        [cue[:2] for cue in subtitle_cues(spoken_transcript())]
+
+
+def test_running_subtitles_without_punctuation_skip_a_lone_dash():
+    words = [Word(0.0, 0.4, "Да,"), Word(0.5, 0.6, "—"), Word(0.7, 1.0, "конечно.")]
+    transcript = Transcript("x.wav", "RNNT", "CPU", segments=[Segment(0, 1, "Да, — конечно.", words)])
+    assert word_cues(transcript, punctuation=False) == [(0, 700, "Да"), (700, 1000, "конечно")]
+    assert [text for _, _, text in word_cues(transcript)] == ["Да,", "—", "конечно."]
+
+
+def test_write_outputs_leaves_punctuation_out_of_subtitles_only(tmp_path):
+    source = tmp_path / "talk.mp3"
+    source.write_bytes(b"not really audio")
+    write_outputs(make_transcript(source), ["txt", "srt", "srt_words"], tmp_path, subtitles_without_punctuation=True)
+    assert (tmp_path / "talk-transcript.txt").read_text(encoding="utf-8") == "Привет. Как дела?\nХорошо спасибо.\n"
+    srt = (tmp_path / "talk-transcript.srt").read_text(encoding="utf-8")
+    words = (tmp_path / "talk-transcript-words.srt").read_text(encoding="utf-8-sig")
+    assert "\nПривет Как дела\n" in srt and "?" not in srt and "спасибо\n" in srt
+    assert "\nПривет\n" in words and "\nдела\n" in words and "?" not in words
+    # Off by default: the subtitles keep their punctuation.
+    write_outputs(make_transcript(source), ["srt"], tmp_path / "default")
+    assert "Привет. Как дела?" in (tmp_path / "default" / "talk-transcript.srt").read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------- speaker names (plan 07)

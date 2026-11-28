@@ -39,6 +39,8 @@ def build_parser():
     parser.add_argument("--threads", type=int, help="CPU threads for recognition (default: automatic)")
     parser.add_argument("--formats", help=f"comma-separated list from {','.join(FORMATS)} "
                                           "(default: txt,timestamps)")
+    parser.add_argument("--subtitles-without-punctuation", action=argparse.BooleanOptionalAction,
+                        help="srt and srt_words without , . ? ! and the like (default: the settings file, else off)")
     parser.add_argument("--speakers", nargs="?", const="auto", metavar="COUNT",
                         help="find who speaks when and name the speakers in the files: alone or "
                              "'auto' to find their number, a number when it is known, 'off' to skip "
@@ -219,6 +221,8 @@ def main(argv=None):
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
+    plain_subtitles = (args.subtitles_without_punctuation if args.subtitles_without_punctuation is not None
+                       else settings.subtitles_without_punctuation)
     options = settings.vad
     for item in fields(VadOptions):
         value = getattr(args, item.name)
@@ -269,7 +273,8 @@ def main(argv=None):
             if speaker_model is not None:
                 found, seconds = find_speakers(speaker_model, path, result, speakers or None)
                 say(f"{path.name}: {found} speaker(s) found in {seconds:.1f} s")
-            written = write_outputs(result, formats, args.out_dir, doubt_below=settings.doubt_light)
+            written = write_outputs(result, formats, args.out_dir, doubt_below=settings.doubt_light,
+                                    subtitles_without_punctuation=plain_subtitles)
             speed = result.audio_seconds / result.elapsed_seconds if result.elapsed_seconds else 0
             say(f"{path.name}: {result.audio_seconds:.0f} s of audio in {result.elapsed_seconds:.1f} s "
                 f"({speed:.0f}x realtime)")

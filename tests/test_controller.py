@@ -384,6 +384,22 @@ def test_open_create_and_show_outputs(app, media):
     assert app.desktop.shown == [media[0].with_name("a-transcript.txt").resolve()]
 
 
+
+def test_subtitles_without_punctuation_setting_reaches_files_and_jobs(app, media):
+    app.fake_worker.take()
+    app.set_settings({"subtitles_without_punctuation": True})
+    assert config.load(app.settings_path).subtitles_without_punctuation is True
+    assert last(app.sent, "settings")["subtitles_without_punctuation"] is True
+    app.add_files([str(media[0])])
+    [job] = [job for job in app.fake_worker.take() if job[0] == "transcribe"]
+    assert job[-1] is True  # the worker writes the first files with it too
+    item = app.files[0]
+    finish(app, media[0], [segment(0.0, 2.0, "Текст, да.")])
+    assert app.create_output(item.id, "srt")
+    assert media[0].with_name("a-transcript.srt").read_text(encoding="utf-8").endswith("\nТекст да\n")
+    app.reset_settings()
+    assert app.settings.subtitles_without_punctuation is False
+
 def test_open_output_of_a_deleted_file(app, media):
     app.add_files([str(media[0])])
     written = finish(app, media[0], [segment(0.0, 2.0, "Текст.")])
@@ -398,7 +414,8 @@ def test_settings_apply_to_the_next_file_and_reload_the_model(app, media):
     app.fake_worker.take()
     app.set_settings({"device": "CPU", "cpu_threads": 4, "outputs": ["srt", "txt"]})
     assert last(app.sent, "settings") == {"model": "RNNT", "language": "auto", "device": "CPU", "cpu_threads": 4,
-                                          "outputs": ["txt", "srt"], "include_timestamps": False, "terms": "",
+                                          "outputs": ["txt", "srt"], "subtitles_without_punctuation": False,
+                                          "include_timestamps": False, "terms": "",
                                           "doubt_marks": True, "doubt_style": "underline",
                                           "doubt_light": 0.97, "doubt_strong": 0.80, "player_volume": 1.0,
                                           "suggest": "gpu", "whisper_cpu": "whisper.cpp", "speakers": False,

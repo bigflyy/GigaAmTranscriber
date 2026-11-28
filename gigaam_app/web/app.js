@@ -637,6 +637,13 @@ function relabelSpeakers(id) {
   }
 }
 
+function showSubtitlesPlain(outputs) {
+  // "В субтитрах без знаков препинания" only matters while an SRT format is saved.
+  const off = !outputs.some((key) => key === 'srt' || key === 'srt_words');
+  $('subtitles-plain').disabled = off;
+  $('subtitles-plain').closest('label').classList.toggle('off', off);
+}
+
 function speakersShown(file) {
   // The "Говорящие" switch (Settings.show_speakers) for a file that has speakers.
   return !!file && speakerNames(file.id).length > 0 && !(state.settings && state.settings.show_speakers === false);
@@ -1645,10 +1652,13 @@ function renderSettings() {
       const chosen = [...formats.querySelectorAll('input:checked')].map((box) => box.value);
       if (!chosen.length) { input.checked = true; toast('Нужен хотя бы один формат'); return; }
       changeSetting({ outputs: chosen });
+      showSubtitlesPlain(chosen);
     });
     label.append(input, document.createTextNode(format.label));
     formats.appendChild(label);
   }
+  $('subtitles-plain').checked = !!settings.subtitles_without_punctuation;
+  showSubtitlesPlain(settings.outputs || []);
   $('config-note').textContent = options.config_note || '';
   renderSpeechFields(settings, options);
   applyTimes(!!settings.include_timestamps);
@@ -1936,6 +1946,8 @@ for (const input of document.querySelectorAll('input[name="doubt-style"]')) {
 $('text').addEventListener('mouseover', showConfidence);
 $('suggest').addEventListener('change', () => changeSetting({ suggest: $('suggest').value }));
 $('speakers').addEventListener('change', () => changeSetting({ speakers: $('speakers').checked }));
+$('subtitles-plain').addEventListener('change', () =>
+  changeSetting({ subtitles_without_punctuation: $('subtitles-plain').checked }));
 $('speaker-save').addEventListener('click', saveRename);
 $('speaker-cancel').addEventListener('click', () => { renaming = null; $('speaker').close(); });
 $('speaker-name').addEventListener('keydown', (event) => {

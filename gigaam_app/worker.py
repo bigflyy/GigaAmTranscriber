@@ -166,7 +166,8 @@ class Worker(threading.Thread):
             return
         self.events.put(("download_done", model, folder))
 
-    def _transcribe(self, path, key, options, formats, language=None, doubt_below=LLM_DOUBT_BELOW):
+    def _transcribe(self, path, key, options, formats, language=None, doubt_below=LLM_DOUBT_BELOW,
+                    subtitles_without_punctuation=False):
         self.cancel.clear()
         engine = self._ensure(key)
         engine.set_language(language)  # Whisper only; changing it needs no reload
@@ -180,7 +181,8 @@ class Worker(threading.Thread):
             on_segment=lambda segment: self.events.put(("segment", segment)),
             on_stats=lambda transcript: self.events.put(("stats", transcript)),
             should_cancel=self.cancel.is_set)
-        written = write_outputs(result, formats, doubt_below=doubt_below) if result.segments else []
+        written = write_outputs(result, formats, doubt_below=doubt_below,
+                                subtitles_without_punctuation=subtitles_without_punctuation) if result.segments else []
         self.events.put(("finished", result, written))
 
     def _engine_for(self, key, on_load=None):

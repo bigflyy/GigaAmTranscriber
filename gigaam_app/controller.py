@@ -458,7 +458,8 @@ class Controller:
     def _settings_view(self):
         s = self.settings
         return {"model": s.model, "language": s.language, "device": s.device, "cpu_threads": s.cpu_threads,
-                "outputs": list(s.outputs), "include_timestamps": s.include_timestamps,
+                "outputs": list(s.outputs), "subtitles_without_punctuation": s.subtitles_without_punctuation,
+                "include_timestamps": s.include_timestamps,
                 "terms": s.terms, "doubt_marks": s.doubt_marks, "doubt_style": s.doubt_style,
                 "doubt_light": s.doubt_light, "doubt_strong": s.doubt_strong, "player_volume": s.player_volume,
                 "suggest": s.suggest, "whisper_cpu": s.whisper_cpu, "speakers": s.speakers,
@@ -632,8 +633,10 @@ class Controller:
                 return False
             result = item.result
             doubt_below = self.settings.doubt_light
+            plain_subtitles = self.settings.subtitles_without_punctuation
         try:
-            written = write_outputs(result, [fmt], doubt_below=doubt_below)
+            written = write_outputs(result, [fmt], doubt_below=doubt_below,
+                                    subtitles_without_punctuation=plain_subtitles)
         except (OSError, ValueError) as error:
             with self.lock:
                 self._error(f"Не удалось сохранить {FORMAT_LABELS[fmt]}: {error}")
@@ -827,7 +830,9 @@ class Controller:
             formats = list(item.written)
         error = None
         try:
-            written = write_outputs(item.result, formats, doubt_below=self.settings.doubt_light) if formats else []
+            written = write_outputs(item.result, formats, doubt_below=self.settings.doubt_light,
+                                    subtitles_without_punctuation=self.settings.subtitles_without_punctuation
+                                    ) if formats else []
         except (OSError, ValueError) as problem:
             written, error = [], problem
         with self.lock:
@@ -1539,6 +1544,8 @@ class Controller:
             if "outputs" in change:
                 chosen = [fmt for fmt in FORMATS if fmt in change["outputs"]]
                 s.outputs = chosen or ["txt"]
+            if "subtitles_without_punctuation" in change:
+                s.subtitles_without_punctuation = bool(change["subtitles_without_punctuation"])
             if "include_timestamps" in change:
                 s.include_timestamps = bool(change["include_timestamps"])
             if "doubt_marks" in change:
@@ -1592,6 +1599,7 @@ class Controller:
         defaults = config.Settings()
         return self.set_settings({"model": defaults.model, "device": defaults.device,
                                   "cpu_threads": defaults.cpu_threads, "outputs": list(defaults.outputs),
+                                  "subtitles_without_punctuation": defaults.subtitles_without_punctuation,
                                   "include_timestamps": defaults.include_timestamps,
                                   "doubt_marks": defaults.doubt_marks, "doubt_style": defaults.doubt_style,
                                   "suggest": defaults.suggest, "whisper_cpu": defaults.whisper_cpu,
@@ -1827,7 +1835,8 @@ class Controller:
         item.formats = formats
         self.running = item
         self.worker.jobs.put(("transcribe", item.path, self._engine_key(), self.settings.vad, formats,
-                              self.settings.language, self.settings.doubt_light))
+                              self.settings.language, self.settings.doubt_light,
+                              self.settings.subtitles_without_punctuation))
         self._emit_file(item)
 
     def _pump_background(self):

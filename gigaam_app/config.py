@@ -57,6 +57,7 @@ class Settings:
     speakers: bool = False            # find who speaks when after each file (plan 07)
     show_speakers: bool = True        # the window shows the speaker names (switch "Говорящие"); files always have them
     outputs: list = field(default_factory=lambda: list(DEFAULT_FORMATS))
+    subtitles_without_punctuation: bool = False  # the two SRT formats leave out , . ? ! and the like
     vad: VadOptions = field(default_factory=VadOptions)
 
     @property
@@ -127,7 +128,7 @@ def parse(data):
             if value not in WHISPER_CPU_ENGINES:
                 raise ValueError(f"whisper_cpu: expected one of {', '.join(WHISPER_CPU_ENGINES)}")
             settings.whisper_cpu = value
-        elif key in ("speakers", "show_speakers"):
+        elif key in ("speakers", "show_speakers", "subtitles_without_punctuation"):
             if type(value) is not bool:
                 raise ValueError(f"{key}: expected true or false")
             setattr(settings, key, value)

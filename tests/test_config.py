@@ -128,3 +128,10 @@ def test_invalid_values_are_rejected(data, message):
 
 def test_duplicate_outputs_are_merged():
     assert config.parse({"outputs": ["txt", "srt", "txt"]}).outputs == ["txt", "srt"]
+
+
+def test_subtitles_without_punctuation_is_off_by_default_and_must_be_a_bool():
+    assert config.Settings().subtitles_without_punctuation is False
+    assert config.parse({"subtitles_without_punctuation": True}).subtitles_without_punctuation is True
+    with pytest.raises(ValueError, match="subtitles_without_punctuation"):
+        config.parse({"subtitles_without_punctuation": "yes"})

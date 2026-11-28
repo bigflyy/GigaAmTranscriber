@@ -14,6 +14,7 @@
   "speakers": false,
   "show_speakers": true,
   "outputs": ["txt", "timestamps"],
+  "subtitles_without_punctuation": false,
   "vad_threshold": 0.5,
   "vad_min_speech_ms": 300,
   "vad_max_speech_s": 25.0,

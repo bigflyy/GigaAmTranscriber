@@ -111,6 +111,11 @@ its default a click away: the pause a line may end on (2 s; shorter pauses give 
 to end a line), the speech threshold (50 %; lower finds quiet voices, higher suits noisy
 recordings) and the longest line (25 s, also the most: GigaAM reads about 25 s at once).
 
+**Настройки** -> **Сохранять рядом с файлом** chooses the files written next to the recording;
+**В субтитрах без знаков препинания** below the list leaves commas, full stops, question marks and
+quotes out of both SRT files (capitals and hyphens inside words stay; the other files keep their
+punctuation).
+
 Settings are saved at once to `gigaam-config.json` beside the app (the command
 line reads the same file); **Сбросить настройки** goes back to the defaults. The window follows the system's light or dark theme.
 
@@ -127,6 +132,7 @@ gigaam-cli.exe lecture.m4a --model CTC --device cpu --threads 8
 gigaam-cli.exe --download Whisper
 gigaam-cli.exe interview.mp3 --model Whisper --language en
 gigaam-cli.exe meeting.m4a --speakers          # or --speakers 3 when the number is known
+gigaam-cli.exe clip.mp4 --formats srt_words --subtitles-without-punctuation
 gigaam-cli.exe --help
 ```
 

@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import unicodedata
 
 from .catalog import model_title, transcript_title
 from .paths import replace_file
@@ -41,6 +42,13 @@ WORD_JOIN_BELOW_MS = 80  # two frames at 25 fps
 # .srt had no UTF-8 byte order mark, so that file gets the mark and Windows line endings.
 WRITE_STYLE = {"srt_words": ("utf-8-sig", "\r\n")}
 DEFAULT_WRITE_STYLE = ("utf-8", "\n")
+
+# Subtitles without punctuation (Settings.subtitles_without_punctuation, owner 2026-11-28: "for
+# subtitles for example"): these punctuation characters stay because they carry meaning, as do a
+# hyphen or apostrophe inside a word ("что-нибудь", "don't") and . , : inside a number ("2,5", "10:30").
+KEPT_PUNCTUATION = set("%#&@/*")
+INNER_JOINERS = set("-'’")  # ’: the typographic apostrophe
+NUMBER_JOINERS = set(".,:")
 
 # Text for an LLM: a word below this confidence gets a mark (the window's dotted threshold).
 LLM_DOUBT_BELOW = 0.97
@@ -167,9 +175,34 @@ def timestamped_text(transcript):
     return "".join(lines)
 
 
-def subtitle_cues(transcript):
+def bare_word(word):
+    """One word without punctuation: commas, full stops, quotes, brackets, dashes and the
+    like go; letters, digits, symbols such as %, a hyphen or apostrophe between letters and
+    . , : between digits stay. "работа," -> "работа", "что-нибудь" stays, a lone dash -> ""."""
+    kept = []
+    for index, char in enumerate(word):
+        if not unicodedata.category(char).startswith("P") or char in KEPT_PUNCTUATION:
+            kept.append(char)
+            continue
+        before = word[index - 1] if index > 0 else ""
+        after = word[index + 1] if index + 1 < len(word) else ""
+        if char in INNER_JOINERS and before.isalnum() and after.isalnum():
+            kept.append(char)
+        elif char in NUMBER_JOINERS and before.isdigit() and after.isdigit():
+            kept.append(char)
+    return "".join(kept)
+
+
+def without_punctuation(text):
+    """Text with every word passed through bare_word; words left empty are dropped."""
+    return " ".join(word for word in (bare_word(item) for item in text.split()) if word)
+
+
+def subtitle_cues(transcript, punctuation=True):
     """Group words into short cues: [(start, end, text)]. A cue never holds two speakers;
-    the first cue of a speaker's turn starts with the name."""
+    the first cue of a speaker's turn starts with the name. Without punctuation the cues
+    still break at sentence ends (the words keep their marks until the text is made), the
+    speaker's "Name: " stays, and a cue left with no text is dropped."""
     cues = []  # (words, name or "")
     for part in line_parts(transcript):
         current = []
@@ -186,28 +219,37 @@ def subtitle_cues(transcript):
             current.append(word)
         if current:
             cues.append((current, name))
-    return [(cue[0].start, cue[-1].end, name + " ".join(w.text for w in cue)) for cue, name in cues]
+    made = []
+    for cue, name in cues:
+        text = " ".join(w.text for w in cue)
+        text = text if punctuation else without_punctuation(text)
+        if text:
+            made.append((cue[0].start, cue[-1].end, name + text))
+    return made
 
 
-def srt_text(transcript):
+def srt_text(transcript, punctuation=True):
     blocks = []
-    for number, (start, end, text) in enumerate(subtitle_cues(transcript), 1):
+    for number, (start, end, text) in enumerate(subtitle_cues(transcript, punctuation), 1):
         blocks.append(f"{number}\n{clock(start, ',')} --> {clock(end, ',')}\n{text}\n")
     return "\n".join(blocks)
 
 
-def word_cues(transcript):
+def word_cues(transcript, punctuation=True):
     """Running subtitles: one cue per word, [(start_ms, end_ms, text)] in time order, never
     overlapping. Speaker names are left out (a name would flash by as a word of its own).
     A line without word times (text typed in the window) is one cue over the whole line.
     Words that start at the same moment share a cue, and so does a word that would be on
-    screen for under WORD_JOIN_BELOW_MS with the word after it."""
+    screen for under WORD_JOIN_BELOW_MS with the word after it. Without punctuation a word
+    that was only a mark (a dash) has no cue."""
     timed = []
     for part in line_parts(transcript):
         if part.words:
             pieces = [(word.start, word.end, word.text) for word in part.words]
         else:
             pieces = [(part.start, part.end, part.text)]
+        if not punctuation:
+            pieces = [(start, end, without_punctuation(text)) for start, end, text in pieces]
         timed.extend((round(start * 1000), round(end * 1000), text.strip())
                      for start, end, text in pieces if text.strip())
     timed.sort(key=lambda piece: piece[0])  # stable: equal starts keep their order
@@ -238,10 +280,10 @@ def word_cues(transcript):
     return joined
 
 
-def srt_words_text(transcript):
+def srt_words_text(transcript, punctuation=True):
     """Running subtitles as SRT: a numbered cue per word (see word_cues)."""
     blocks = []
-    for number, (start, end, text) in enumerate(word_cues(transcript), 1):
+    for number, (start, end, text) in enumerate(word_cues(transcript, punctuation), 1):
         blocks.append(f"{number}\n{clock(start / 1000, ',')} --> {clock(end / 1000, ',')}\n{text}\n")
     return "\n".join(blocks)
 
@@ -449,9 +491,22 @@ def output_paths(source, formats, out_dir=None):
     return {fmt: folder / names[fmt] for fmt in formats}
 
 
-def write_outputs(transcript, formats=DEFAULT_FORMATS, out_dir=None, doubt_below=LLM_DOUBT_BELOW):
-    """Write the chosen formats atomically and return their paths.
-    doubt_below: the confidence below which the llm format marks a word."""
+SUBTITLE_FORMATS = ("srt", "srt_words")
+
+
+def render(transcript, fmt, doubt_below=LLM_DOUBT_BELOW, subtitles_without_punctuation=False):
+    """The text of one format. doubt_below: the confidence below which the llm format marks
+    a word; subtitles_without_punctuation: the two subtitle formats leave out punctuation."""
+    if fmt == "llm":
+        return llm_text(transcript, doubt_below)
+    if fmt in SUBTITLE_FORMATS:
+        return RENDERERS[fmt](transcript, punctuation=not subtitles_without_punctuation)
+    return RENDERERS[fmt](transcript)
+
+
+def write_outputs(transcript, formats=DEFAULT_FORMATS, out_dir=None, doubt_below=LLM_DOUBT_BELOW,
+                  subtitles_without_punctuation=False):
+    """Write the chosen formats atomically and return their paths (see render for the options)."""
     paths = output_paths(transcript.source, formats, out_dir)
     source = Path(transcript.source).resolve()
     for fmt, path in paths.items():
@@ -463,7 +518,7 @@ def write_outputs(transcript, formats=DEFAULT_FORMATS, out_dir=None, doubt_below
         try:
             encoding, newline = WRITE_STYLE.get(fmt, DEFAULT_WRITE_STYLE)
             with os.fdopen(handle, "w", encoding=encoding, newline=newline) as stream:
-                stream.write(llm_text(transcript, doubt_below) if fmt == "llm" else RENDERERS[fmt](transcript))
+                stream.write(render(transcript, fmt, doubt_below, subtitles_without_punctuation))
             replace_file(temporary, path)
         except BaseException:
             Path(temporary).unlink(missing_ok=True)
