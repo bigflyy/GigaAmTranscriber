@@ -28,6 +28,12 @@ models, Stage E speaker diarization) and plan 02 (D1-D3).
 
 - 2026-11-09: side panels that can be hidden, for small screens: "we could make both panels hideable, to fix the small monitor problem". Said about the file list and a speakers panel (mock-up A1); the owner chose a speaker line instead (A2), so for now this is about hiding the file list.
 
+- 2026-11-28: save without punctuation, "for subtitles for example": "we need a mode to export without punctuation ... idk where to place it. as another checkbox or smh?" GigaAM-v4 also has a raw head (lower case, no punctuation) next to the e2e text (plan 09).
+
+## Live speech
+
+- 2026-11-28: live captions (text while someone speaks) with GigaAM-v4 streaming (160/320/640 ms chunks, upstream since 2026-11-27). Owner: "yes i guess tho idk where ? as a claude code extension and like everywhere app? but there are apps like that i think.. maybe live recording on the phone ?" Places named: a Claude Code extension (speak instead of typing), an app that works everywhere on the PC (captions over any sound, or dictation into any window), live text while recording on the phone (the Notify app; idea also in C:\MyProjects\Notify\docs\IDEAS.md). Check first what already exists (Windows 11 Live Captions, Android Live Caption) and how they do on Russian. Streaming WER upstream: 8.5% at 320 ms against 6.0% for whole files.
+
 ## Links and summaries
 
 - 2026-11-07: send a video by link (YouTube for example) and get it transcribed, then summarised automatically: "an addon to firefox / chrome / just some kind of service, maybe even in our app idk". Summary with Claude / Codex / an API; a local model as experimental, for the future ("i dont have a good one").
