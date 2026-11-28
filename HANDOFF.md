@@ -70,8 +70,11 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
   in heredoc Python get mangled (\n became a real line break): use the Edit tool.
 - Ideas written: live captions (docs/IDEAS.md "Live speech"; the phone part also in
   C:\MyProjects\Notify\docs\IDEAS.md, a new file there, not committed).
-- Next: owner's marks from review.html decide v4's role (default or extra model); then Stage B
-  (ONNX export of the Zapformer encoder and the e2e RNNT head, app decoding, GPU speed).
+- Owner's marks (160 places): v4 right 88, v3 29, both 28, neither 15; v3's wins in the call are
+  mostly English abbreviations v4 spells in Cyrillic (details in plan 09 A3). Owner's decision:
+  v4 becomes the default, v3 RNNT and CTC stay selectable.
+- Next: Stage B (ONNX export of the Zapformer encoder and the e2e RNNT head, app decoding, GPU
+  speed); check v4's confidence on the Cyrillic-spelt terms.
 
 ## Session 33 (2026-11-28): v0.8.1, the blocked-download fix
 
