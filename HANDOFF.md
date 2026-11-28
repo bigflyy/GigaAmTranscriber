@@ -1,7 +1,8 @@
 # Handoff: state and findings
 
-Last updated 2026-11-28 (session 34): plan 09 (GigaAM-v4) Stage A tested, owner to listen; subtitles
-without punctuation in main. Session 33: v0.8.1 (fix: window blocked when the zip was unpacked by Explorer).
+Last updated 2026-11-29 (session 35): plan 09 Stage B: v4 exported to ONNX, same words as upstream
+PyTorch on DirectML and the CPU; speed waits for a free PC (B4). Session 34: Stage A, owner's marks, subtitles
+without punctuation. Session 33: v0.8.1 (fix: window blocked when the zip was unpacked by Explorer).
 As of session 30 (2026-11-12): Plan 08 (faster suggestion search on the CPU): Stage A,
 C1, C2 (faster-whisper int8 as a CPU option for the search), C4 (measured), C5 (faster-whisper
 for the main text, one-pass "auto", repeatable sampling), C6 (whisper.cpp one-pass patch) and
@@ -54,6 +55,27 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
   Premiere.
 - Not pushed: main is ahead of origin by the session 34 commits (5b98918..c6b8228). Owner
   2026-11-28: "wait for release" - push them with the next release, not before.
+
+## Session 35 (2026-11-29): GigaAM-v4 on ONNX Runtime (plan 09 B1-B3, B4 parity)
+
+- Details and numbers in docs/plans/09-gigaam-v4.md (B1-B4). Short: vendored gigaam/ = upstream
+  e9bbf2e + our atomic download; export tool takes v4 (e2e head); models/v4_rnnt (472 MiB) and
+  models/v4_ctc (466 MiB) exported (not in git, like all of models/); the app's decoders read them
+  unchanged; every piece of four recordings gives the same words as upstream PyTorch.
+- Found: the shipped v3 encoder.onnx (models-1 release) lets GPU batch padding leak into the other
+  pieces (encoder output off by up to 0.29); a re-export with the new package has no leak. Whether
+  it changes v3 words on DirectML is not measured yet; re-exporting v3 into the next models release
+  would fix it (C1).
+- v4 underlines 1.5-1.8x more words than v3 at the same doubt thresholds on Russian recordings (C2).
+- Owner 2026-11-29: no speed measurements while other jobs load the CPU ("dont benchmark yet if we
+  dont have free cpu"). The CPU times of this session's runs are not used. Threads: the app uses 8
+  (one per physical core); a 4/8/12/16 sweep is ready (experiments/gigaam_v4/threads_sweep.py).
+- Queue: a line that mentions gigaam (even a JSON-only script) is queued as an 8 GB gpu job and can
+  wait 20 min behind other sessions; `bash script.sh` with a path without "gigaam" in it was NOT
+  queued (ran outside the queue once, stopped and rerun through agg-queue run). Wrap such scripts
+  yourself: agg-queue run --kind gpu ... -- "$(cygpath -w "$BASH")" -c '...'.
+- experiments/onnx_runtime/profile_old.py and profile_split.py used the old vendored vad_utils and
+  no longer run (kept as history).
 
 ## Session 34 (2026-11-28): GigaAM-v4 tried, subtitles without punctuation
 
