@@ -28,8 +28,6 @@ models, Stage E speaker diarization) and plan 02 (D1-D3).
 
 - 2026-11-09: side panels that can be hidden, for small screens: "we could make both panels hideable, to fix the small monitor problem". Said about the file list and a speakers panel (mock-up A1); the owner chose a speaker line instead (A2), so for now this is about hiding the file list.
 
-- 2026-11-28: save without punctuation, "for subtitles for example": "we need a mode to export without punctuation ... idk where to place it. as another checkbox or smh?" GigaAM-v4 also has a raw head (lower case, no punctuation) next to the e2e text (plan 09).
-
 ## Live speech
 
 - 2026-11-28: live captions (text while someone speaks) with GigaAM-v4 streaming (160/320/640 ms chunks, upstream since 2026-11-27). Owner: "yes i guess tho idk where ? as a claude code extension and like everywhere app? but there are apps like that i think.. maybe live recording on the phone ?" Places named: a Claude Code extension (speak instead of typing), an app that works everywhere on the PC (captions over any sound, or dictation into any window), live text while recording on the phone (the Notify app; idea also in C:\MyProjects\Notify\docs\IDEAS.md). Check first what already exists (Windows 11 Live Captions, Android Live Caption) and how they do on Russian. Streaming WER upstream: 8.5% at 320 ms against 6.0% for whole files.
@@ -56,6 +54,7 @@ models, Stage E speaker diarization) and plan 02 (D1-D3).
 
 ## Finished
 
+- 2026-11-28: save without punctuation, "for subtitles for example": "we need a mode to export without punctuation ... idk where to place it. as another checkbox or smh?" Owner chose one checkbox for both SRT files under the format list. Finished 2026-11-28: commit 339a240 ("В субтитрах без знаков препинания"), waits for the next release.
 - 2026-11-09: the window is cluttered and inconsistent after speakers: "i feel like the gui is very cluttered now ... you need to organize it somehow and declutter i guess. some buttons are showed one way and some are the other way". Started 2026-11-09 (session 20): docs/plans/07-speaker-labels.md Stage G (owner chose layout A2). Finished 2026-11-10: released in v0.6.0 (plan 07 G5, E1).
 - 2026-11-09: a switch to show or hide the speakers once a file has them: "there is no switch on / off when we segmented". Started 2026-11-09 (session 20): docs/plans/07-speaker-labels.md Stage G (owner chose layout A2). Finished 2026-11-10: the Говорящие switch, released in v0.6.0 (plan 07 G3).
 - 2026-11-09: a way to fix wrong speaker results: "no way to fix segmentation results" (for example give a paragraph or selected words to another speaker, merge two speakers, split one). Started 2026-11-09 (session 20): docs/plans/07-speaker-labels.md Stage G (owner chose layout A2). Finished 2026-11-10: paragraph or selected words to another or a new speaker, merging two speakers; released in v0.6.0 (plan 07 G4, G5).

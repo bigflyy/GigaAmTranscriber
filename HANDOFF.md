@@ -1,6 +1,7 @@
 # Handoff: state and findings
 
-Last updated 2026-11-28 (session 33): v0.8.1 (fix: window blocked when the zip was unpacked by Explorer).
+Last updated 2026-11-28 (session 34): plan 09 (GigaAM-v4) Stage A tested, owner to listen; subtitles
+without punctuation in main. Session 33: v0.8.1 (fix: window blocked when the zip was unpacked by Explorer).
 As of session 30 (2026-11-12): Plan 08 (faster suggestion search on the CPU): Stage A,
 C1, C2 (faster-whisper int8 as a CPU option for the search), C4 (measured), C5 (faster-whisper
 for the main text, one-pass "auto", repeatable sampling), C6 (whisper.cpp one-pass patch) and
@@ -45,6 +46,32 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
   source guide.html + img/ beside it, rendered with Edge headless). App shots show 0.7.0 in the
   title (taken before the version bump); the guide says v0.8.0.
 - v0.8.0 published 2026-11-27 (session 32, below). Nothing waits for a release now.
+- Since v0.8.1: subtitles without punctuation (commit 339a240, owner 2026-11-28 chose one
+  checkbox for both SRT files, mock-up option 1): Настройки -> under the format row
+  "В субтитрах без знаков препинания", key subtitles_without_punctuation (default false), CLI
+  --subtitles-without-punctuation. Capitals, hyphens inside words, 2,5 / 10:30, % # & @ / * stay;
+  cue breaks stay at sentence ends; speaker "Name: " stays. Tests only (632 pass); not tried in
+  Premiere.
+
+## Session 34 (2026-11-28): GigaAM-v4 tried, subtitles without punctuation
+
+- GigaAM-v4 came out 2026-11-27 (upstream e9bbf2e, MIT). Plan: docs/plans/09-gigaam-v4.md, with
+  the facts and the Stage A findings (A1, A2 done; A3 = owner listens).
+- Test setup: upstream clone build/gigaam-v4-src at e9bbf2e, venv ~/.venvs/gigaam-v4 (Python 3.12,
+  torch 2.15.0+cpu, upstream installed editable). v4 checkpoints in ~/.cache/gigaam (v4_rnnt
+  464 MB, v4_ctc). Data and page: build/gigaam-v4-test (v3/ = app transcripts, v4/ = readings,
+  run_all.sh, review.html 10 MB with clips of the owner's recordings: local only, never publish).
+- Old checkpoints deleted on the owner's yes (multilingual_large_ctc, multilingual_ctc, emo,
+  v3_ssl: 4.15 GB): C: 20.6 -> 24.4 GB free.
+- Gotchas: the queue hook wraps any command line that mentions gigaam or pytest as a gpu job
+  (8 GB) and runs the whole line inside it, heredoc edits included (a stopped wait lost test
+  edits once): keep edits and test runs in separate calls, use the Edit tool for edits.
+  agg-queue run with plain `bash` starts WSL's bash: give Git Bash's Windows path. Backslashes
+  in heredoc Python get mangled (\n became a real line break): use the Edit tool.
+- Ideas written: live captions (docs/IDEAS.md "Live speech"; the phone part also in
+  C:\MyProjects\Notify\docs\IDEAS.md, a new file there, not committed).
+- Next: owner's marks from review.html decide v4's role (default or extra model); then Stage B
+  (ONNX export of the Zapformer encoder and the e2e RNNT head, app decoding, GPU speed).
 
 ## Session 33 (2026-11-28): v0.8.1, the blocked-download fix
 
