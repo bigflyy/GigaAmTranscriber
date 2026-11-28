@@ -1,317 +1,262 @@
-import os
-from typing import List, Tuple
+import math
+from functools import lru_cache
+from pathlib import Path
+from typing import List, Optional, Tuple
 
+import numpy as np
 import torch
-# Remove pyannote-specific imports
-# from pyannote.audio import Model, Pipeline
-# from pyannote.audio.core.task import Problem, Resolution, Specifications
-# from pyannote.audio.pipelines import VoiceActivityDetection
-# from torch.torch_version import TorchVersion
-# from huggingface_hub import snapshot_download
-# from huggingface_hub.errors import LocalEntryNotFoundError
+from omegaconf import OmegaConf
+from torch import Tensor, nn
 
-# Import silero-vad
-from silero_vad import load_silero_vad, read_audio, get_speech_timestamps
-from .preprocess import SAMPLE_RATE, load_audio
+from .decoder import CTCHead
+from .encoder import ConformerEncoder
+from .preprocess import SAMPLE_RATE, FeatureExtractor, load_audio
 
 
-# Remove global pipeline variable for pyannote, use silero model instead
-_MODEL = None
+def _kwargs(section: dict) -> dict:
+    return {k: v for k, v in section.items() if k != "_target_"}
 
 
-# Remove resolve_local_segmentation_path and load_segmentation_model functions
-# as they are specific to pyannote and Hugging Face Hub
+class GigaAMVAD(nn.Module):
+    """Conformer VAD on shared ASR features, with independent 10-second windows."""
+
+    def __init__(self, cfg: dict):
+        super().__init__()
+        self.cfg = OmegaConf.create(cfg)
+        self.preprocessor = FeatureExtractor(**_kwargs(cfg["preprocessor"]))
+        self.encoder = ConformerEncoder(**_kwargs(cfg["encoder"]))
+        self.head = CTCHead(**_kwargs(cfg["head"]))
+        self.step_sec = (
+            cfg["encoder"]["subsampling_factor"]
+            * self.preprocessor.hop_length
+            / SAMPLE_RATE
+        )
+
+    def forward(self, features: Tensor, lengths: Tensor) -> Tensor:
+        encoded, _ = self.encoder(features, lengths)
+        return self.head.decoder_layers(encoded)[:, 0]
+
+    @torch.inference_mode()
+    def speech_probs(self, audio: Tensor, batch_size: int = 32) -> Tensor:
+        return speech_probabilities(
+            audio, self.preprocessor, self, batch_size, self.cfg
+        )
+
+    def to_onnx(self, dir_path=".", dtype=torch.float32):
+        from .utils import onnx_converter
+
+        with self.encoder.onnx_export_mode():
+            onnx_converter(
+                "vad",
+                self,
+                dir_path,
+                inputs=self.encoder.input_example(batch_size=2),
+                input_names=["features", "lengths"],
+                output_names=["logits"],
+                dynamic_axes={
+                    "features": {0: "batch", 2: "frames"},
+                    "lengths": {0: "batch"},
+                    "logits": {0: "batch", 1: "steps"},
+                },
+                export_dtype=dtype,
+            )
+        cfg = OmegaConf.create(self.cfg)
+        cfg.model_name = "vad"
+        OmegaConf.save(cfg, str(Path(dir_path) / "vad.yaml"))
 
 
-def load_segmentation_model() -> torch.nn.Module:
-    """
-    Loads the Silero VAD model.
-    """
-    global _MODEL
-    if _MODEL is None:
-        _MODEL = load_silero_vad()
-    return _MODEL
-
-
-def get_pipeline(
-    device: torch.device, model_id: str = None # model_id is not used for silero
-) -> torch.nn.Module:
-    """
-    Retrieves the Silero VAD model and ensures it's compatible with the device.
-    Silero VAD primarily runs on CPU, so device specification might be less critical,
-    but we ensure the model is loaded.
-    The pipeline is loaded only once and reused across subsequent calls.
-    """
-    model = load_segmentation_model()
-    # Silero VAD typically runs on CPU; explicit device movement might not be necessary
-    # depending on the internal implementation, but ensure consistency if needed.
-    # For standard silero-vad, it often handles its internal computations without
-    # requiring explicit PyTorch device assignment like pyannote models do.
-    # We keep the device argument for API compatibility if downstream code relies on it.
-    return model
-
-def segment_audio_tensor(
-    audio_tensor: torch.Tensor, # <-- Changed: Accept tensor directly
-    sr: int, # Original sample rate of the tensor
-    max_duration: float = 22.0,
-    min_duration: float = 15.0,
-    strict_limit_duration: float = 30.0,
-    new_chunk_threshold: float = 0.2,
-    device: torch.device = torch.device("cpu"),
-    model=None, # Pass the loaded model if desired, otherwise load it here
-) -> tuple[list[torch.Tensor], list[tuple[float, float]]]:
-    """
-    Segments an audio tensor into smaller chunks based on speech activity detected by Silero VAD.
-    Expects audio_tensor to be a 1D PyTorch tensor (mono) at the correct sample rate (8000 or 16000 Hz recommended).
-    """
-    if model is None:
-        model = load_segmentation_model()
-
-    # Run Silero VAD on the tensor
-    # Ensure the tensor is on CPU for silero (or handle device as needed)
-    # Silero expects 1D tensor (samples,) or (1, samples) for mono
-    vad_input_tensor = audio_tensor.squeeze() # Ensure it's (samples,) shape
-    if vad_input_tensor.dim() != 1:
-        raise ValueError("Audio tensor must be mono (1 channel)")
-
-    # Get speech timestamps using Silero VAD
-    speech_timestamps_list = get_speech_timestamps(
-        vad_input_tensor.to(device), # Pass the tensor to the device silero will use (often CPU)
-        model,
-        threshold=0.5, # Adjust as needed
-        min_speech_duration_ms=250,
-        max_speech_duration_s=float('inf'),
-        min_silence_duration_ms=100,
-        window_size_samples=512,
-        return_seconds=True, # Crucial: returns timestamps in seconds
-        speech_pad_ms=30
+@torch.inference_mode()
+def speech_probabilities(audio, preprocessor, forward, batch_size=32, cfg=None):
+    subsampling = cfg.encoder.subsampling_factor
+    hop = preprocessor.hop_length
+    step_samples = subsampling * hop
+    # A centered STFT needs enough samples for its built-in reflection padding.
+    min_samples = (
+        preprocessor.n_fft // 2 + 1 if preprocessor.center else preprocessor.n_fft
     )
-    # speech_timestamps_list is now like [{'start': s, 'end': e}, ...]
+    if audio.numel() < min_samples:
+        return torch.empty(0, dtype=torch.float32, device="cpu")
 
-    # Now process the timestamps to segment the ORIGINAL audio_tensor
-    segments: list[torch.Tensor] = []
-    boundaries: list[tuple[float, float]] = []
+    device = next(preprocessor.buffers()).device
+    full_features = None
+    if preprocessor.center or preprocessor.n_fft != preprocessor.win_length:
+        length = torch.tensor([audio.numel()], device=device)
+        waveform = audio.to(device=device, dtype=torch.float32)
+        full_features, _ = preprocessor(waveform[None], length)
+        frames = full_features.size(-1)
+    else:
+        frames = int(preprocessor.out_len(torch.tensor([audio.numel()]))[0])
 
-    curr_duration = 0.0
-    curr_start = 0.0
-    curr_end = 0.0
+    def feature_frames(start, count):
+        if full_features is not None:
+            return full_features[:, :, start : start + count]
+        sample_start = start * hop
+        sample_count = (count - 1) * hop + preprocessor.n_fft
+        chunk = audio[sample_start : sample_start + sample_count].to(
+            device=device, dtype=torch.float32
+        )
+        lengths = torch.tensor([sample_count], device=device)
+        features, _ = preprocessor(chunk[None], lengths)
+        return features
 
-    def _update_segments(start_time: float, end_time: float, duration: float):
-        """Helper to create and append segments based on time boundaries."""
-        if duration > strict_limit_duration:
-            num_segments = int(duration / strict_limit_duration) + 1
-            segment_duration = duration / num_segments
-            current_seg_start = start_time
-            for i in range(num_segments - 1):
-                current_seg_end = current_seg_start + segment_duration
-                start_sample = int(current_seg_start * sr)
-                end_sample = int(current_seg_end * sr)
-                # Ensure indices are within bounds
-                start_sample = max(0, start_sample)
-                end_sample = min(len(audio_tensor), end_sample)
-                segments.append(audio_tensor[start_sample:end_sample])
-                boundaries.append((current_seg_start, current_seg_end))
-                current_seg_start = current_seg_end
+    window_steps = round(cfg.vad.window_sec * SAMPLE_RATE / step_samples)
+    window = window_steps * subsampling
+    complete, tail_frames = divmod(frames, window)
 
-            # Add the final sub-segment
-            start_sample = int(current_seg_start * sr)
-            end_sample = int(end_time * sr)
-            start_sample = max(0, start_sample)
-            end_sample = min(len(audio_tensor), end_sample)
-            segments.append(audio_tensor[start_sample:end_sample])
-            boundaries.append((current_seg_start, end_time))
-        else:
-            # Add the segment as a single chunk
-            start_sample = int(start_time * sr)
-            end_sample = int(end_time * sr)
-            start_sample = max(0, start_sample)
-            end_sample = min(len(audio_tensor), end_sample)
-            segments.append(audio_tensor[start_sample:end_sample])
-            boundaries.append((start_time, end_time))
+    probs = []
+    for begin in range(0, complete, batch_size):
+        start = begin * window
+        count = min(batch_size, complete - begin) * window
+        features = feature_frames(start, count)
+        batch = features[0].reshape(features.shape[1], -1, window).transpose(0, 1)
+        lengths = torch.full([batch.shape[0]], window, device=device)
+        probs.append(torch.sigmoid(forward(batch, lengths)).reshape(-1))
+    if tail_frames:
+        tail = feature_frames(complete * window, tail_frames)
+        lengths = torch.tensor([tail.shape[-1]], device=device)
+        probs.append(torch.sigmoid(forward(tail, lengths))[0])
+    return torch.cat(probs).float().cpu()
 
-    # Iterate through the speech segments identified by Silero VAD
-    for speech_dict in speech_timestamps_list:
-        start = max(0.0, speech_dict['start'])
-        end = speech_dict['end']
 
-        # Check if adding this segment exceeds the max/min duration thresholds
-        potential_new_duration = curr_duration + (end - curr_end)
+@lru_cache(maxsize=4)
+def get_vad_model(device, model_path=None):
+    from . import load_model
 
-        if curr_duration > new_chunk_threshold and (
-            potential_new_duration > max_duration or curr_duration > min_duration
-        ):
-            _update_segments(curr_start, curr_end, curr_duration)
-            curr_start = start
+    return load_model(model_path or "vad", device=device)
 
-        curr_end = end
-        curr_duration = curr_end - curr_start
 
-    # Finalize the last chunk if it meets the threshold
-    if curr_duration > new_chunk_threshold:
-        _update_segments(curr_start, curr_end, curr_duration)
+def speech_timestamps(
+    probs: np.ndarray,
+    step_sec: float,
+    duration: float,
+    threshold: float = 0.5,
+    neg_threshold: float = 0.35,
+    min_speech_duration: float = 0.1,
+    min_silence_duration: float = 0.1,
+) -> List[Tuple[float, float]]:
+    """Speech intervals in seconds, using hysteresis and the native model grid."""
+    min_silence_steps = math.ceil(min_silence_duration / step_sec - 1e-9)
+    steps_per_sec = 1 / step_sec
 
-    return segments, boundaries
+    speeches: List[Tuple[float, float]] = []
+    triggered, start, temp_end = False, 0, None
+    for step, prob in enumerate(probs.tolist()):
+        if prob >= threshold:
+            temp_end = None
+            if not triggered:
+                triggered, start = True, step
+            continue
+        if prob < neg_threshold and triggered:
+            if temp_end is None:
+                temp_end = step
+            if step - temp_end + 1 < min_silence_steps:
+                continue
+            if (temp_end - start) * step_sec > min_speech_duration:
+                speeches.append((start / steps_per_sec, temp_end / steps_per_sec))
+            temp_end, triggered = None, False
+    if triggered and duration - start / steps_per_sec > min_speech_duration:
+        speeches.append((start / steps_per_sec, duration))
+    return speeches
+
+
+def _min_prob_cuts(
+    start: float,
+    end: float,
+    probs: np.ndarray,
+    steps_per_sec: float,
+    limit: float,
+    margin: float,
+) -> List[float]:
+    """Split long speech at minimum-probability steps while respecting margins."""
+    if end - start <= limit:
+        return []
+    parts = math.ceil((end - start) / limit)
+    steps = [
+        k
+        for k in range(
+            math.ceil((start + margin) * steps_per_sec - 1e-9),
+            math.ceil((end - margin) * steps_per_sec - 1e-9),
+        )
+        if math.ceil((k / steps_per_sec - start) / limit)
+        + math.ceil((end - k / steps_per_sec) / limit)
+        == parts
+    ]
+    if not steps:
+        return [start + (end - start) * q / parts for q in range(1, parts)]
+    cut = min(steps, key=lambda k: probs[k]) / steps_per_sec
+    return [
+        *_min_prob_cuts(start, cut, probs, steps_per_sec, limit, margin),
+        cut,
+        *_min_prob_cuts(cut, end, probs, steps_per_sec, limit, margin),
+    ]
+
 
 def segment_audio_file(
     wav_file: str,
-    sr: int, # Note: Silero VAD natively supports 8000Hz and 16000Hz. Your input sr must match.
-    max_duration: float = 25.0,
-    min_duration: float = 15.0, # Legacy argument, ignored by file chunk grouping.
-    strict_limit_duration: float = 25.0,
-    new_chunk_threshold: float = 0.2,
-    device: torch.device = torch.device("cpu"), # Device argument kept for compatibility
-    vad_threshold: float = 0.5,
-    vad_min_speech_ms: int = 300,
-    vad_max_speech_s: float = 25.0,
-    vad_min_silence_ms: int = 2000,
-    vad_window_samples: int = 512,
-    vad_speech_pad_ms: int = 250,
-    stats_callback=None,
-    vad_progress_callback=None,
+    sr: int,
+    merge_gap: float = 0.7,
+    pad: float = 0.2,
+    strict_limit_duration: float = 30.0,
+    device: torch.device = torch.device("cpu"),
+    vad_batch_size: int = 32,
+    vad_model_path: Optional[str] = None,
+    vad=None,
+    threshold: float = 0.5,
+    neg_threshold: float = 0.35,
+    min_speech_duration: float = 0.1,
+    min_silence_duration: float = 0.1,
 ) -> Tuple[List[torch.Tensor], List[Tuple[float, float]]]:
-    """
-    Segments an audio waveform into smaller chunks based on speech activity.
-    The segmentation is performed using the Silero Voice Activity Detection model.
-    """
-    # Load the audio file
-    # Silero's read_audio might handle loading differently than your custom load_audio
-    # It returns a tensor suitable for its processing
-    audio_tensor = load_audio(wav_file) # This internally loads and converts to mono if needed
-    
-    # Ensure the sampling rate matches Silero's supported rates (8000 or 16000 Hz)
-    # If your input 'sr' is different, you might need resampling before this step
-    # or ensure the input wav_file itself is at a supported rate.
-    # The read_audio function from silero_vad usually outputs at the model's expected rate,
-    # often 16kHz. Check the documentation or inspect audio_tensor properties.
-    
-    # Load the Silero VAD model
-    model = get_pipeline(device)
-
-    # Silero reports every 512-sample window. Emit whole percentages only,
-    # keeping the GUI queue bounded even for hours of audio.
-    last_percent = -1
-
-    def report_progress(percent):
-        nonlocal last_percent
-        percent = max(0, min(100, int(percent)))
-        if vad_progress_callback is not None and percent > last_percent:
-            last_percent = percent
-            vad_progress_callback(percent)
-
-    report_progress(0)
-    # Get speech timestamps using Silero VAD
-    # return_seconds=True ensures timestamps are in seconds, matching your original logic
-    speech_timestamps_list = get_speech_timestamps(
-        audio_tensor, # Use the tensor loaded by Silero's function
-        model,
-        threshold=vad_threshold,
-        min_speech_duration_ms=vad_min_speech_ms,
-        max_speech_duration_s=vad_max_speech_s,
-        min_silence_duration_ms=vad_min_silence_ms,
-        window_size_samples=vad_window_samples,
-        return_seconds=True,         # Crucial: returns timestamps in seconds
-        speech_pad_ms=vad_speech_pad_ms,
-        progress_tracking_callback=report_progress if vad_progress_callback is not None else None,
+    """Merge padded speech and split long segments at pauses or minimum speech probability."""
+    audio = load_audio(wav_file)
+    if vad is None:
+        model = get_vad_model(device, model_path=vad_model_path)
+        probs = model.speech_probs(audio, batch_size=vad_batch_size).numpy()
+        step_sec = model.step_sec
+    else:
+        probs = np.asarray(vad(audio))
+        step_sec = 0.04
+    total = audio.shape[0] / sr
+    speech = speech_timestamps(
+        probs,
+        step_sec,
+        total,
+        threshold,
+        neg_threshold,
+        min_speech_duration,
+        min_silence_duration,
     )
-    report_progress(100)
+    inner = strict_limit_duration - max(2 * pad, merge_gap) - 1e-3  # fits a chunk
 
-    # The audio loaded by read_audio might be resampled to 16kHz by Silero internally.
-    # However, get_speech_timestamps with return_seconds=True provides times relative
-    # to the original file's duration as interpreted by its header/sample rate.
-    # If there's a mismatch due to internal resampling assumptions, you might need
-    # to adjust how you interpret the original 'sr' or rely on Silero's processing context.
-    # For many use-cases, assuming the returned timestamps align correctly with the
-    # original file's timeline is sufficient.
-    # If precision is critical, verify how read_audio handles files of different sample rates.
-    
-    # Convert speech_timestamps_list (list of dicts with 'start' and 'end') into a format
-    # similar to what pyannote's pipeline would return as a timeline
-    # Each item in speech_timestamps_list is a dict like {'start': float, 'end': float}
-    # e.g., [{'start': 1.2, 'end': 3.4}, ...]
-    
-    # Load the raw audio array again for slicing, potentially using your custom loader
-    # or ensuring Silero's loaded version aligns with the timestamp interpretation.
-    # If Silero's read_audio is used, its internal sample rate handling must be known.
-    # Let's assume for now that we can load the original file at the specified 'sr'
-    # using your custom load_audio function for slicing.
-    audio_full = load_audio(wav_file) # Load using your original function at 'sr'
+    margin = 0.1 * strict_limit_duration  # cuts not closer to segment edges
 
-    # Process the timestamps list to form segments, mirroring the original logic
-    segments: List[torch.Tensor] = []
-    curr_duration = 0.0
-    curr_start = 0.0
-    curr_end = 0.0
-    boundaries: List[Tuple[float, float]] = []
+    segs: List[Tuple[float, float]] = []
+    for start, end in speech:
+        cuts = _min_prob_cuts(start, end, probs, 1 / step_sec, inner, margin)
+        edges = [start, *cuts, end]
+        segs += list(zip(edges, edges[1:]))
 
-    def _update_segments(start_time: float, end_time: float, duration: float):
-        """Helper to create and append segments based on time boundaries."""
-        if duration > strict_limit_duration:
-            num_segments = int(duration / strict_limit_duration) + 1
-            segment_duration = duration / num_segments
-            current_seg_start = start_time
-            for i in range(num_segments - 1):
-                current_seg_end = current_seg_start + segment_duration
-                start_sample = int(current_seg_start * sr)
-                end_sample = int(current_seg_end * sr)
-                segments.append(audio_full[start_sample:end_sample])
-                boundaries.append((current_seg_start, current_seg_end))
-                current_seg_start = current_seg_end
-            
-            # Add the final sub-segment
-            start_sample = int(current_seg_start * sr)
-            end_sample = int(end_time * sr)
-            segments.append(audio_full[start_sample:end_sample])
-            boundaries.append((current_seg_start, end_time))
+    groups: List[List[int]] = []  # pieces: [first, last] segs, pauses <= merge_gap
+    for q in range(len(segs)):
+        if groups and segs[q][0] - segs[q - 1][1] <= merge_gap + 1e-9:
+            groups[-1][1] = q
         else:
-            # Add the segment as a single chunk
-            start_sample = int(start_time * sr)
-            end_sample = int(end_time * sr)
-            segments.append(audio_full[start_sample:end_sample])
-            boundaries.append((start_time, end_time))
+            groups.append([q, q])
 
-    # Iterate through the speech segments identified by Silero VAD
-    for index, speech_dict in enumerate(speech_timestamps_list):
-        start = max(0.0, speech_dict['start'])
-        end = speech_dict['end'] # No need to clip against audio length here, Silero handles it
-        if index == 0:
-            # Start at detected speech, rather than retaining all leading silence.
-            curr_start = curr_end = start
+    boundaries: List[Tuple[float, float]] = []
+    for i, j in groups:
+        start, end = max(0.0, segs[i][0] - pad), min(total, segs[j][1] + pad)
+        k = i
+        while end - start > strict_limit_duration + 1e-9:
+            cands = []  # (pause length, pause middle, seg before it)
+            for m in range(k, j):
+                mid = (segs[m][1] + segs[m + 1][0]) / 2
+                if mid - start > strict_limit_duration + 1e-9:
+                    break
+                cands.append((segs[m + 1][0] - segs[m][1], mid, m))
+            _, mid, m = max(cands)
+            boundaries.append((start, mid))
+            start, k = mid, m + 1
+        boundaries.append((start, end))
 
-        # Check whether adding this region exceeds the preferred maximum span.
-        potential_new_duration = curr_duration + (end - curr_end)
-        
-        # Keep adding regions while their combined span fits the preferred maximum.
-        if curr_duration > new_chunk_threshold and potential_new_duration > max_duration:
-            _update_segments(curr_start, curr_end, curr_duration)
-            # Start a new chunk from the beginning of the current segment
-            curr_start = start
-        
-        # Update the end time and total duration of the current chunk being considered
-        curr_end = end
-        curr_duration = curr_end - curr_start
-
-    # After processing all speech segments, if there's a remaining chunk to finalize
-    if curr_duration > new_chunk_threshold:
-        _update_segments(curr_start, curr_end, curr_duration)
-
-    if stats_callback is not None:
-        total = audio_tensor.numel() / sr
-        # Silero's second-based timestamps are rounded and include speech padding.
-        # Clip and merge them so rounded/overlapping regions are not double-counted.
-        speech = 0.0
-        previous_end = 0.0
-        for region in sorted(speech_timestamps_list, key=lambda item: item['start']):
-            start = max(previous_end, min(total, max(0.0, region['start'])))
-            end = min(total, max(start, region['end']))
-            speech += end - start
-            previous_end = end
-        retained = min(total, sum(segment.numel() for segment in segments) / sr)
-        stats_callback({
-            "total_seconds": total,
-            "speech_seconds": speech,
-            "nonspeech_seconds": max(0.0, total - speech),
-            "retained_seconds": retained,
-            "filtered_seconds": max(0.0, total - retained),
-        })
-
+    segments = [audio[round(s * sr) : round(e * sr)] for s, e in boundaries]
     return segments, boundaries

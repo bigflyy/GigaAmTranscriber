@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import torch
 from sentencepiece import SentencePieceProcessor
@@ -35,6 +35,14 @@ class Tokenizer:
         """
         return len(self.vocab) if self.charwise else len(self.model)
 
+    def id_to_str(self, token_id: int) -> str:
+        """
+        Convert a single token ID to its string representation.
+        """
+        if self.charwise:
+            return self.vocab[token_id]
+        return self.model.IdToPiece(token_id)
+
 
 class CTCGreedyDecoding:
     """
@@ -46,82 +54,204 @@ class CTCGreedyDecoding:
         self.blank_id = len(self.tokenizer)
 
     @torch.inference_mode()
-    def decode(self, head: CTCHead, encoded: Tensor, lengths: Tensor) -> List[str]:
+    def decode(
+        self,
+        head: "CTCHead",
+        encoded: Tensor,
+        lengths: Tensor,
+        states=None,
+    ) -> List[Tuple[str, List[int], List[int]]]:
         """
-        Decode the output of a CTC model into a list of hypotheses.
+        CTC greedy decode: returns (text, token_ids, token_frames) per sample.
+        Token frames are time indices (0..T-1) where a token is emitted.
         """
         log_probs = head(encoder_output=encoded)
+        if log_probs.ndim == 2:
+            return self.decode_labels(log_probs, lengths, states)
+        C = log_probs.shape[-1]
         assert (
-            len(log_probs.shape) == 3
-        ), f"Expected log_probs shape {log_probs.shape} == [B, T, C]"
-        b, _, c = log_probs.shape
-        assert (
-            c == len(self.tokenizer) + 1
-        ), f"Num classes {c} != len(vocab) + 1 {len(self.tokenizer) + 1}"
-        labels = log_probs.argmax(dim=-1, keepdim=False)
+            C == len(self.tokenizer) + 1
+        ), f"Num classes {C} != len(vocab)+1 {len(self.tokenizer) + 1}"
+        labels = log_probs.argmax(dim=-1)
+        return self.decode_labels(labels, lengths, states)
+
+    def decode_labels(self, labels: Tensor, lengths: Tensor, states=None):
+        labels = labels.cpu()
+        B, T = labels.shape
+        lengths = lengths.cpu().clamp(min=0, max=T)
 
         skip_mask = labels != self.blank_id
-        skip_mask[:, 1:] = torch.logical_and(
-            skip_mask[:, 1:], labels[:, 1:] != labels[:, :-1]
-        )
-        for i, length in enumerate(lengths):
-            skip_mask[i, length:] = 0
-
-        pred_texts: List[str] = []
-        for i in range(b):
-            pred_texts.append(
-                "".join(self.tokenizer.decode(labels[i][skip_mask[i]].cpu().tolist()))
+        if states is not None and T:
+            previous = labels.new_tensor(
+                [
+                    self.blank_id if state.previous is None else state.previous
+                    for state in states
+                ]
             )
-        return pred_texts
+            skip_mask[:, 0] &= labels[:, 0] != previous
+        skip_mask[:, 1:] &= labels[:, 1:] != labels[:, :-1]
+
+        time = torch.arange(T, device=labels.device)[None, :]
+        skip_mask &= time < lengths[:, None]
+
+        idx = skip_mask.nonzero(as_tuple=False)
+        batch_idx = idx[:, 0]
+        token_frames_flat = idx[:, 1]
+        token_ids_flat = labels[skip_mask]
+
+        counts = torch.bincount(batch_idx, minlength=B).tolist()
+        ids_splits = token_ids_flat.split(counts)
+        fr_splits = token_frames_flat.split(counts)
+
+        results = []
+        for index, (ids, frames) in enumerate(zip(ids_splits, fr_splits)):
+            tokens, positions = ids.tolist(), frames.tolist()
+            if states is not None:
+                state = states[index]
+                state.tokens.extend(tokens)
+                state.frames.extend(frame + state.frame_offset for frame in positions)
+                count = int(lengths[index])
+                if count:
+                    state.previous = int(labels[index, count - 1])
+                state.frame_offset += count
+            results.append((self.tokenizer.decode(tokens), tokens, positions))
+        return results
 
 
 class RNNTGreedyDecoding:
+    """
+    Class for performing greedy decoding of RNN-T outputs.
+    """
+
     def __init__(
         self,
-        vocabulary: List[str],
+        vocabulary: Optional[List[str]] = None,
         model_path: Optional[str] = None,
         max_symbols_per_step: int = 10,
     ):
-        """
-        Class for performing greedy decoding of RNN-T outputs.
-        """
-        self.tokenizer = Tokenizer(vocabulary, model_path)
+        self.tokenizer = Tokenizer(vocabulary or [], model_path)
         self.blank_id = len(self.tokenizer)
         self.max_symbols = max_symbols_per_step
 
-    def _greedy_decode(self, head: RNNTHead, x: Tensor, seqlen: Tensor) -> str:
-        """
-        Internal helper function for performing greedy decoding on a single sequence.
-        """
-        hyp: List[int] = []
-        dec_state: Optional[Tensor] = None
-        last_label: Optional[Tensor] = None
-        for t in range(seqlen):
-            f = x[t, :, :].unsqueeze(1)
-            not_blank = True
-            new_symbols = 0
-            while not_blank and new_symbols < self.max_symbols:
-                g, hidden = head.decoder.predict(last_label, dec_state)
-                k = head.joint.joint(f, g)[0, 0, 0, :].argmax(0).item()
-                if k == self.blank_id:
-                    not_blank = False
-                else:
-                    hyp.append(int(k))
-                    dec_state = hidden
-                    last_label = torch.tensor([[hyp[-1]]]).to(x.device)
-                    new_symbols += 1
+    @staticmethod
+    def _cat_states(states):
+        """Pack per-sample LSTM states into batched (h, c)."""
+        hs = [s[0] for s in states]
+        cs = [s[1] for s in states]
+        return torch.cat(hs, dim=1), torch.cat(cs, dim=1)
 
-        return self.tokenizer.decode(hyp)
+    @staticmethod
+    def _split_state(state):
+        """Unpack batched (h, c) into per-sample states."""
+        h, c = state
+        b = h.shape[1]
+        return [(h[:, i : i + 1], c[:, i : i + 1]) for i in range(b)]
 
     @torch.inference_mode()
-    def decode(self, head: RNNTHead, encoded: Tensor, enc_len: Tensor) -> List[str]:
+    def decode(
+        self,
+        head: "RNNTHead",
+        encoded: Tensor,
+        enc_len: Tensor,
+        states=None,
+    ) -> List[Tuple[str, List[int], List[int]]]:
         """
-        Decode the output of an RNN-T model into a list of hypotheses.
+        RNN-T greedy decode: returns (text, token_ids, token_frames) per sample.
+        Token frames are encoder time indices where tokens are emitted.
         """
-        b = encoded.shape[0]
-        pred_texts = []
-        encoded = encoded.transpose(1, 2)
-        for i in range(b):
-            inseq = encoded[i, :, :].unsqueeze(1)
-            pred_texts.append(self._greedy_decode(head, inseq, enc_len[i]))
-        return pred_texts
+        x = encoded.transpose(1, 2)  # [B, T, D]
+        B, T, _ = x.shape
+        device = x.device
+
+        hyps: List[List[int]] = [[] for _ in range(B)]
+        token_frames: List[List[int]] = [[] for _ in range(B)]
+        last_label = (
+            [state.previous for state in states] if states is not None else [None] * B
+        )
+        dec_state = (
+            [state.hidden for state in states] if states is not None else [None] * B
+        )
+
+        prediction = (
+            [state.prediction for state in states] if states is not None else [None] * B
+        )
+        prediction_hidden = (
+            [state.prediction_hidden for state in states]
+            if states is not None
+            else [None] * B
+        )
+
+        def predict_batch(batch_idx: List[int], fresh: bool):
+            if fresh:
+                g, hidden = head.decoder.predict(None, None, batch_size=len(batch_idx))
+            else:
+                labels = torch.tensor(
+                    [[last_label[i]] for i in batch_idx], device=device
+                )
+                state = self._cat_states([dec_state[i] for i in batch_idx])
+                g, hidden = head.decoder.predict(
+                    labels, state, batch_size=len(batch_idx)
+                )
+            for i, value, hidden_part in zip(
+                batch_idx, g.split(1), self._split_state(hidden)
+            ):
+                prediction[i] = value
+                prediction_hidden[i] = hidden_part
+
+        # Blank frames leave the prediction unchanged, so score a window at once.
+        window = 8 if getattr(head.joint, "supports_frame_windows", False) else 1
+        offsets = torch.arange(window, device=device)
+        enc_len = enc_len.cpu()
+        limits = enc_len.clamp(max=T).tolist()
+        positions = [0] * B
+        repeats = [0] * B
+        active = [i for i, limit in enumerate(limits) if limit > 0]
+        while active and self.max_symbols > 0:
+            missing = [i for i in active if prediction[i] is None]
+            fresh = [i for i in missing if last_label[i] is None]
+            stateful = [i for i in missing if last_label[i] is not None]
+            if fresh:
+                predict_batch(fresh, fresh=True)
+            if stateful:
+                predict_batch(stateful, fresh=False)
+
+            rows = torch.tensor(active, device=device)
+            start = torch.tensor([positions[i] for i in active], device=device)
+            frames = (start[:, None] + offsets).clamp_max(T - 1)
+            features = x[rows[:, None], frames]
+            predicted = torch.cat([prediction[i] for i in active])
+            labels = head.joint.joint(features, predicted)[:, :, 0, :].argmax(-1)
+            for i, labels_row in zip(active, labels.tolist()):
+                count = min(window, limits[i] - positions[i])
+                for delta, token in enumerate(labels_row[:count]):
+                    if token != self.blank_id:
+                        break
+                else:
+                    positions[i] += count
+                    repeats[i] = 0
+                    continue
+                positions[i] += delta
+                repeats[i] = 1 if delta else repeats[i] + 1
+                hyps[i].append(token)
+                token_frames[i].append(positions[i])
+                last_label[i] = token
+                dec_state[i] = prediction_hidden[i]
+                prediction[i] = prediction_hidden[i] = None
+                if repeats[i] >= self.max_symbols:
+                    positions[i] += 1
+                    repeats[i] = 0
+            active = [i for i in active if positions[i] < limits[i]]
+
+        if states is not None:
+            for index, state in enumerate(states):
+                state.tokens.extend(hyps[index])
+                state.frames.extend(
+                    frame + state.frame_offset for frame in token_frames[index]
+                )
+                if last_label[index] is not None:
+                    state.previous = last_label[index]
+                state.hidden = dec_state[index]
+                state.prediction = prediction[index]
+                state.prediction_hidden = prediction_hidden[index]
+                state.frame_offset += int(enc_len[index])
+        return [(self.tokenizer.decode(h), h, tf) for h, tf in zip(hyps, token_frames)]
