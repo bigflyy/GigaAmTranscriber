@@ -52,6 +52,8 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
   --subtitles-without-punctuation. Capitals, hyphens inside words, 2,5 / 10:30, % # & @ / * stay;
   cue breaks stay at sentence ends; speaker "Name: " stays. Tests only (632 pass); not tried in
   Premiere.
+- Not pushed: main is ahead of origin by the session 34 commits (5b98918..c6b8228). Owner
+  2026-11-28: "wait for release" - push them with the next release, not before.
 
 ## Session 34 (2026-11-28): GigaAM-v4 tried, subtitles without punctuation
 
