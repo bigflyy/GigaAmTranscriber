@@ -240,6 +240,10 @@ class AsrModel:
         self.kind = self.meta["type"]
         self.frame_seconds = float(self.meta["frame_seconds"])
         self.blank_id = int(self.meta["blank_id"])
+        # Longest chunk the encoder can take, when it has a limit (v4: 400 s, its position
+        # table); engine.Transcriber keeps chunks inside it. None: no limit (v3).
+        limit = self.meta.get("max_chunk_seconds")
+        self.max_chunk_seconds = None if limit is None else float(limit)
         for entry in self.meta["files"].values():
             # A cheap size check catches truncated copies. SHA-256 is checked when the
             # release is built (bundled models) or downloaded (download.py).

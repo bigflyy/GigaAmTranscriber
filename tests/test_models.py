@@ -91,3 +91,25 @@ def test_cli_survives_unprintable_file_names(tmp_path):
     run = subprocess.run([sys.executable, "-m", "gigaam_app.cli", str(audio), "--device", "cpu"],
                          cwd=ROOT, capture_output=True, env=env, timeout=120)
     assert run.returncode == 0, run.stderr.decode("cp1251", "replace")
+
+
+V4_FOLDERS = [name for name in ("v4_rnnt", "v4_ctc") if (models_dir() / name / "model.json").is_file()]
+
+
+@pytest.mark.skipif(not V4_FOLDERS, reason="GigaAM v4 not exported to models/ (plan 09)")
+@pytest.mark.parametrize("name", V4_FOLDERS)
+def test_v4_folder_reads_silence_and_has_a_chunk_limit(name):
+    from gigaam_app.asr import AsrModel
+    model = AsrModel(models_dir() / name, device="cpu", cpu_threads=2)
+    # Zapformer's position table holds 10000 frames of 40 ms.
+    assert model.frame_seconds == 0.04 and model.max_chunk_seconds == 400.0
+    encoded = model.encode([np.zeros(16000, np.float32), np.zeros(8000, np.float32)])
+    assert [len(item) for item in encoded] in ([25, 13], [26, 13], [25, 12])
+    tokens = model.decode(encoded[0])
+    if model.kind == "rnnt":
+        assert tokens == []  # silence decodes to nothing
+    else:
+        # v4 CTC writes a stray letter or two on digital silence, as upstream PyTorch does
+        # ("Oe." on 0.5 s of zeros, checked 2026-11-29; Silero keeps such stretches out).
+        # Its confidence is low, so the app would underline it as likely wrong.
+        assert all(confidence is None or confidence < 0.5 for _, _, confidence in tokens)

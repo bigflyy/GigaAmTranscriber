@@ -4,17 +4,22 @@ This is a developer tool. It needs PyTorch, torchaudio, hydra-core, onnx and
 onnxruntime (see requirements-export.txt). The app itself never imports torch.
 
 Each model folder contains:
-    encoder.onnx  - raw 16 kHz waveform in; log-mel front-end + Conformer encoder
-                    inside the graph. CTC models also include the CTC head, so the
-                    output is log-probabilities.
+    encoder.onnx  - raw 16 kHz waveform in; log-mel front-end + encoder (Conformer
+                    in v3, Zapformer in v4) inside the graph. CTC models also include
+                    the CTC head, so the output is log-probabilities.
     encoder.data1...- only for weights above 1.8 GiB (multilingual_large_ctc):
                     ONNX external data in parts of at most 1.5 GiB.
     head.npz      - RNNT only: prediction LSTM and joint network weights (run in numpy).
     vocab.json    - token pieces; index = token id, blank id = len(vocab).
     model.json    - model type, frame duration and file checksums.
 
+GigaAM v4 models (v4_rnnt, v4_ctc) carry two text heads on one encoder: "e2e"
+(punctuation and capitals) and "raw" (lower case, no punctuation). The app shows
+e2e text, so only the e2e head is exported (TEXT_HEAD).
+
 Usage (from the repository root):
     python tools/export_models.py v3_e2e_rnnt v3_e2e_ctc --out models
+    python tools/export_models.py v4_rnnt v4_ctc --out models
 """
 
 import argparse
@@ -41,6 +46,18 @@ import gigaam  # noqa: E402  (the upstream PyTorch package in this repository)
 SAMPLE_RATE = 16000
 SINGLE_FILE_LIMIT = 1800 * 1024 ** 2  # weights up to this size stay inside encoder.onnx
 DATA_PART_LIMIT = 1536 * 1024 ** 2    # largest external data part (GitHub assets: 2 GiB)
+TEXT_HEAD = "e2e"  # the head of a two-head (v4) model that writes punctuation and capitals
+
+
+def text_head(model):
+    """The text head and its decoding (tokenizer) of a model.
+
+    v3 and the multilingual models have one head (model.head, model.decoding);
+    v4 models have a dict of heads, of which the app uses TEXT_HEAD.
+    """
+    if hasattr(model, "heads"):
+        return model.heads[TEXT_HEAD], model.decodings[TEXT_HEAD]
+    return model.head, model.decoding
 
 
 class ConvLogMel(nn.Module):
@@ -85,14 +102,17 @@ class EncoderGraph(nn.Module):
         super().__init__()
         self.model = model
         self.is_ctc = is_ctc
+        self.head = text_head(model)[0]
         self.mel = ConvLogMel(model.preprocessor)
 
     def forward(self, wav, wav_len):
         features = self.mel(wav)
         feature_len = self.model.preprocessor.out_len(wav_len)
+        # The encoder alone, without GigaAM.forward: that one adds the torch feature
+        # extractor (replaced by self.mel) and, for multilingual v2 only, a language input.
         encoded, encoded_len = self.model.encoder(features, feature_len)
         if self.is_ctc:
-            return self.model.head(encoder_output=encoded), encoded_len  # (B, T, C)
+            return self.head(encoder_output=encoded), encoded_len  # (B, T, C)
         return encoded.transpose(1, 2), encoded_len  # (B, T, D)
 
 
@@ -179,7 +199,7 @@ def sha256(path):
 
 def vocabulary(model):
     """Token pieces in id order; SentencePiece word starts keep their U+2581 marker."""
-    tokenizer = model.decoding.tokenizer
+    tokenizer = text_head(model)[1].tokenizer
     if tokenizer.charwise:
         return list(tokenizer.vocab)
     sp = tokenizer.model
@@ -189,6 +209,9 @@ def vocabulary(model):
 def export(name, out_root, fp16_storage):
     print(f"== {name}", flush=True)
     model = gigaam.load_model(name, device="cpu", fp16_encoder=False).float().eval()
+    if getattr(model, "language_embedding", None) is not None:
+        # Multilingual v2 takes a language as a second input; the app has no place for it yet.
+        raise ValueError(f"{name} needs a language input, which this export does not support")
     is_ctc = "ctc" in name
     folder = Path(out_root) / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -223,7 +246,8 @@ def export(name, out_root, fp16_storage):
     (folder / "vocab.json").write_text(json.dumps(vocab, ensure_ascii=False), encoding="utf-8")
 
     if not is_ctc:
-        decoder, joint = model.head.decoder, model.head.joint
+        head = text_head(model)[0]
+        decoder, joint = head.decoder, head.joint
         if decoder.lstm.num_layers != 1:
             raise ValueError("Only a one-layer prediction LSTM is supported")
         np.savez(folder / "head.npz",
@@ -249,17 +273,37 @@ def export(name, out_root, fp16_storage):
     if difference > 1e-2:
         raise RuntimeError(f"Exported encoder for {name} does not match PyTorch")
 
+    # Batch check: on the GPU the app sends several pieces as one zero-padded batch
+    # (asr.AsrModel.encode). Each row must match the same piece run alone; padding
+    # that leaks into the real frames would change the words.
+    short = wav[:, :SAMPLE_RATE * 7 + 1234]
+    alone = session.run(None, {"wav": short.numpy(), "wav_len": np.array([short.shape[1]])})[0][0]
+    batch = np.zeros((2, wav.shape[1]), dtype=np.float32)
+    batch[0], batch[1, :short.shape[1]] = wav.numpy()[0], short.numpy()[0]
+    rows, row_lengths = session.run(None, {"wav": batch, "wav_len": np.array([wav.shape[1], short.shape[1]])})
+    batch_difference = max(float(np.abs(rows[0] - actual[0]).max()),
+                           float(np.abs(rows[1, :row_lengths[1]] - alone[:row_lengths[1]]).max()))
+    print(f"   max |batch row - alone| = {batch_difference:.2e}", flush=True)
+    if row_lengths[1] != alone.shape[0] or batch_difference > 1e-2:
+        raise RuntimeError(f"Exported encoder for {name} gives other output in a padded batch")
+
+    # 10 ms hop times the encoder's subsampling factor (4 in v3 and v4: 40 ms).
+    # Read from the module: the v4 config has no subsampling_factor entry.
+    frame_seconds = model.preprocessor.hop_length / SAMPLE_RATE * model.encoder.subsampling_factor
     meta = {
         "format": 1,
         "name": name,
         "type": "ctc" if is_ctc else "rnnt",
         "sample_rate": SAMPLE_RATE,
-        # 10 ms hop times the encoder's subsampling factor.
-        "frame_seconds": model.preprocessor.hop_length / SAMPLE_RATE * model.cfg.encoder.subsampling_factor,
+        "frame_seconds": frame_seconds,
         "blank_id": len(vocab),
         "files": {role: {"name": file, "sha256": sha256(folder / file),
                          "size": os.path.getsize(folder / file)} for role, file in files.items()},
     }
+    if hasattr(model.encoder, "max_seq_len"):
+        # Zapformer (v4) looks positions up in a fixed RoPE table of max_seq_len frames;
+        # a longer chunk would fail inside the graph. The app keeps chunks below this.
+        meta["max_chunk_seconds"] = round(model.encoder.max_seq_len * frame_seconds, 3)
     (folder / "model.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     size = sum(f["size"] for f in meta["files"].values()) / 1024 ** 2
     print(f"   wrote {folder} ({size:.0f} MiB)", flush=True)
