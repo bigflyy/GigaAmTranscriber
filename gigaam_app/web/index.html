@@ -217,11 +217,15 @@
         </fieldset>
         <fieldset>
           <legend>Сохранять рядом с файлом</legend>
-          <div id="formats" class="checks"></div>
-          <!-- Owner 2026-11-28: one checkbox for the subtitle files only, right under the formats. -->
-          <label class="check-line subtitles-plain"><input id="subtitles-plain" type="checkbox"> В субтитрах без знаков препинания</label>
-          <p class="hint">Для обоих SRT: запятые, точки, вопросительные знаки и кавычки убираются, заглавные буквы и
-            дефисы в словах («что-нибудь») остаются. Остальные файлы сохраняются с пунктуацией.</p>
+          <div id="formats" class="checks formats"></div>
+          <!-- Owner 2026-11-28, mock-up option 1: one checkbox for both subtitle files, indented right
+               under them (renderSettings moves it into the list); greyed while neither SRT is saved
+               (owner 2026-11-29). -->
+          <div id="subtitles-plain-box" class="subtitles-plain">
+            <label class="check-line"><input id="subtitles-plain" type="checkbox"> В субтитрах без знаков препинания</label>
+            <p class="hint">Запятые, точки, вопросительные знаки и кавычки убираются, заглавные буквы и дефисы
+              в словах («что-нибудь») остаются. Остальные файлы сохраняются с пунктуацией.</p>
+          </div>
         </fieldset>
         <p class="hint">Изменения действуют сразу, для следующего файла, и сохраняются сами.</p>
         <div class="settings-actions">

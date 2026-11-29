@@ -261,8 +261,8 @@ function placeholderFor(file) {
 // Layout A2 (owner, 2026-11-09): rare actions sit in menus that one popup (#menu) shows under
 // their button: "Копировать" (for an AI), "Файлы" (the saved files), "..." (search again,
 // recognise again, remove), a speaker chip, a speaker name in the text, "Говорящий" on the
-// selection bar. Items: {id, label, hint, side, mark, dot (speaker number), action, disabled},
-// 'sep', or {heading}.
+// selection bar. Items: {id, label, hint, side, mark, dot (speaker number), checked (a checkbox
+// line), action, disabled}, 'sep', or {heading}.
 
 let menuAnchor = null;
 
@@ -278,7 +278,19 @@ function openMenu(anchor, items) {
     button.type = 'button';
     button.setAttribute('role', 'menuitem');
     if (item.id) button.dataset.item = item.id;
-    if (item.dot !== undefined) {
+    if (item.checked !== undefined) {
+      // A checkbox line: the box is only a picture, the button takes the click.
+      button.setAttribute('role', 'menuitemcheckbox');
+      button.setAttribute('aria-checked', item.checked ? 'true' : 'false');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = item.checked;
+      box.tabIndex = -1;
+      box.setAttribute('aria-hidden', 'true');
+      const mark = el('span', 'menu-mark');
+      mark.appendChild(box);
+      button.appendChild(mark);
+    } else if (item.dot !== undefined) {
       const dot = el('span', 'spk-dot');
       dot.style.setProperty('--spk', `var(--spk-${item.dot % 8})`);
       button.appendChild(dot);
@@ -346,6 +358,13 @@ function fileItems(file) {
     hint: item.path ? '' : 'создать файл',
     action: () => (item.path ? call('open_output', file.id, item.format) : call('create_output', file.id, item.format)),
   }));
+  // The same setting as in Настройки, here beside the subtitle files (owner 2026-11-29: it was
+  // "nowhere to be found on actual transcript page"); the controller rewrites this file's SRTs.
+  const plain = !!(state.settings && state.settings.subtitles_without_punctuation);
+  const savedSubtitles = (file.outputs || []).some((item) => item.path && (item.format === 'srt' || item.format === 'srt_words'));
+  items.push({ id: 'subtitles-plain-menu', checked: plain, label: 'Субтитры без знаков препинания',
+               hint: savedSubtitles ? 'сохранённые субтитры перезапишутся' : 'для файлов SRT',
+               action: () => call('set_subtitles_without_punctuation', file.id, !plain) });
   items.push('sep', { id: 'show-folder', label: 'Показать в папке', action: () => call('show_folder', file.id) });
   return items;
 }
@@ -638,10 +657,11 @@ function relabelSpeakers(id) {
 }
 
 function showSubtitlesPlain(outputs) {
-  // "В субтитрах без знаков препинания" only matters while an SRT format is saved.
+  // "В субтитрах без знаков препинания" is a sub-option of the two SRT formats: greyed while
+  // neither is saved (owner's choice 2026-11-29). The "Файлы" menu offers it in any case.
   const off = !outputs.some((key) => key === 'srt' || key === 'srt_words');
   $('subtitles-plain').disabled = off;
-  $('subtitles-plain').closest('label').classList.toggle('off', off);
+  $('subtitles-plain-box').classList.toggle('off', off);
 }
 
 function speakersShown(file) {
@@ -1653,21 +1673,25 @@ function renderSettings() {
   $('threads').max = options.cpu_count || 64;
   $('threads').value = settings.cpu_threads;
   const formats = $('formats');
+  const plainBox = $('subtitles-plain-box');
+  formats.after(plainBox);  // out of the list before it is cleared, back in below
   formats.textContent = '';
   for (const format of options.formats) {
     const label = el('label');
-    const input = el('input');
+    const input = el('input', 'format-box');
     input.type = 'checkbox';
     input.value = format.key;
     input.checked = (settings.outputs || []).includes(format.key);
     input.addEventListener('change', () => {
-      const chosen = [...formats.querySelectorAll('input:checked')].map((box) => box.value);
+      const chosen = [...formats.querySelectorAll('input.format-box:checked')].map((box) => box.value);
       if (!chosen.length) { input.checked = true; toast('Нужен хотя бы один формат'); return; }
       changeSetting({ outputs: chosen });
       showSubtitlesPlain(chosen);
     });
     label.append(input, document.createTextNode(format.label));
     formats.appendChild(label);
+    // The mock-up the owner chose (2026-11-28): the checkbox indented right under the subtitle lines.
+    if (format.key === 'srt_words') formats.appendChild(plainBox);
   }
   $('subtitles-plain').checked = !!settings.subtitles_without_punctuation;
   showSubtitlesPlain(settings.outputs || []);
@@ -2115,6 +2139,16 @@ document.addEventListener('drop', (event) => {
   $('drop-overlay').hidden = true;
   state.followRunning = true;
 });
+// The overlay takes the drop (Python listens on it), so it covers the window while shown. If a
+// dragleave is ever missed, mouse moves and clicks (none come during a drag) or Esc hide it.
+function hideDropOverlay() {
+  if ($('drop-overlay').hidden) return;
+  dragDepth = 0;
+  $('drop-overlay').hidden = true;
+}
+document.addEventListener('mousemove', hideDropOverlay);
+document.addEventListener('pointerdown', hideDropOverlay);
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') hideDropOverlay(); });
 
 $('audio-play').addEventListener('click', togglePlay);
 // After a mouse click the bar's controls give the focus back, so Space keeps playing and

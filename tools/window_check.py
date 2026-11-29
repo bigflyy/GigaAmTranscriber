@@ -895,6 +895,15 @@ def scenario(window, control, long_audio, short_audio, shoot, whisper=False, fas
     try:
         wait(lambda: js("typeof state !== 'undefined' && state.booted"), 30, "page ready")
         check("page booted", js("state.booted"))
+        # Drops land on the overlay, where Python listens (owner 2026-11-29: a drop "just stuck"
+        # while pywebview serialized the whole document for each event). A synthetic drag shows
+        # the overlay, a drop on it hides it again; real file paths need a real drag.
+        js("var dt = new DataTransfer(); dt.items.add(new File(['x'], 'x.wav'));"
+           " document.body.dispatchEvent(new DragEvent('dragenter', {bubbles: true, dataTransfer: dt}))")
+        check("dragging files shows the overlay", not js("$('drop-overlay').hidden"))
+        js("$('drop-overlay').dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true,"
+           " dataTransfer: new DataTransfer()}))")
+        check("a drop on the overlay hides it", js("$('drop-overlay').hidden"))
         wait(lambda: control.engine["state"] == "ready", 60, "model loaded")
         # The page gets each change a moment after the controller: wait for it before reading it.
         wait(lambda: js("$('engine').className") == "engine ready", 10, "page shows the model")
@@ -962,6 +971,28 @@ def scenario(window, control, long_audio, short_audio, shoot, whisper=False, fas
         srt = Path(short_audio).with_name(Path(short_audio).stem + "-transcript.srt")
         wait(lambda: srt.is_file(), 10, "SRT written")
         check("SRT created from the page", srt.is_file() and srt.stat().st_size > 0)
+        # The Files menu's checkbox (owner 2026-11-29): the setting, and the saved SRT written again.
+        punctuated = srt.read_text(encoding="utf-8")
+        ids = [key for key, _ in open_menu(js, "$('files-button')")]
+        check("the Files menu has the subtitles checkbox before the folder line",
+              ids[-2:] == ["subtitles-plain-menu", "show-folder"]
+              and js("$('menu').querySelector('[data-item=subtitles-plain-menu]').getAttribute('aria-checked')")
+              == "false", ids)
+        shoot("04-files-menu-subtitles")
+        js("$('menu').querySelector('[data-item=subtitles-plain-menu]').click()")
+        wait(lambda: srt.read_text(encoding="utf-8") != punctuated, 10, "SRT rewritten")
+        plain = srt.read_text(encoding="utf-8")
+        cue_text = "".join(line for line in plain.splitlines() if "-->" not in line and not line.strip().isdigit())
+        check("the checkbox rewrites the SRT without punctuation",
+              plain != punctuated and not any(mark in cue_text for mark in ",.?!")
+              and control.settings.subtitles_without_punctuation, cue_text[:80])
+        check("the menu shows it ticked",
+              open_menu(js, "$('files-button')") is not None
+              and js("$('menu').querySelector('[data-item=subtitles-plain-menu]').getAttribute('aria-checked')") == "true")
+        js("$('menu').querySelector('[data-item=subtitles-plain-menu]').click()")
+        wait(lambda: srt.read_text(encoding="utf-8") == punctuated, 10, "SRT written back")
+        check("unticking writes the punctuation back",
+              srt.read_text(encoding="utf-8") == punctuated and not control.settings.subtitles_without_punctuation)
         choose(js, "$('files-button')", "out-md")
         markdown = Path(short_audio).with_name(Path(short_audio).stem + "-transcript.md")
         wait(lambda: markdown.is_file(), 10, "Markdown written")
@@ -996,6 +1027,21 @@ def scenario(window, control, long_audio, short_audio, shoot, whisper=False, fas
         js("$('open-settings').click()")
         check("settings view", not js("$('view-settings').hidden"))
         shoot("05-settings")
+        # The subtitles checkbox sits right under the two SRT lines (the owner's mock-up, 2026-11-28)
+        # and is greyed while neither is saved (owner 2026-11-29).
+        check("subtitles checkbox under the SRT lines",
+              js("$('subtitles-plain-box').previousElementSibling.querySelector('input').value") == "srt_words"
+              and js("$('subtitles-plain-box').parentElement.id") == "formats")
+        srt_box = "document.querySelector('#formats input.format-box[value=srt]')"
+        if js(f"{srt_box}.checked"):
+            js(f"{srt_box}.click()")
+        check("greyed while no SRT is saved", js("$('subtitles-plain').disabled")
+              and js("$('subtitles-plain-box').classList.contains('off')"))
+        js(f"{srt_box}.click()")
+        check("clickable once SRT is saved", not js("$('subtitles-plain').disabled")
+              and "srt" in control.settings.outputs)
+        shoot("05-settings-subtitles")
+        js(f"{srt_box}.click()")
         speech_steps(js, shoot)
         whisper_cpu_steps(js, control, shoot, fast)
         js("document.querySelector('#devices input[value=CPU]').click()")

@@ -30,7 +30,7 @@ from .audio import wav_clip
 from .audio_server import AudioServer
 from .engine import DEFAULT_MODEL, MODELS, Transcript
 from .history import Entry, new_key
-from .outputs import FORMATS, llm_text, plain_text, timestamped_text, write_outputs
+from .outputs import FORMATS, SUBTITLE_FORMATS, llm_text, plain_text, timestamped_text, write_outputs
 from .paths import downloads_dir, ffmpeg_executable
 
 MEDIA_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".opus", ".flac", ".aac", ".wma", ".mp4", ".mkv",
@@ -259,6 +259,8 @@ class Controller:
         self.download_stop_wanted = False
         self.asking = None           # model key the download question is open for
         self.declined = set()        # models the user said "not now" to
+        self.whisper_gpu = None      # whisper.cpp found a Vulkan card (worker "whisper_gpu"); None: not asked
+        self.whisper_cpp_chosen = False  # whisper.cpp picked in Настройки this session: Whisper downloads its file
         self.loaded_key = None
         self.loaded_device = ""      # device label of the loaded model ("CPU (faster-whisper)", ...)
         self.failed_load = None      # model whose load failed; its "error" event follows
@@ -426,8 +428,10 @@ class Controller:
             note = MODEL_NOTES.get(key, info.description)
             installed = True
             if not info.bundled:
-                installed = catalog.installed_folder(info) is not None
-                note += " Скачана." if installed else f" Скачивается отдельно, {size_text(info.download_size)}."
+                installed = self._model_ready(key)  # Whisper also through faster-whisper
+                # The size of what a choice would download (faster-whisper for Whisper without a card).
+                size = catalog.find(self._download_key(key)).download_size
+                note += " Скачана." if installed else f" Скачивается отдельно, {size_text(size)}."
             models.append({"key": key, "title": catalog.model_label(key), "note": note, "language": info.model_type == "whisper",
                            "installed": installed})
         languages = [{"key": code, "label": name} for code, name in LANGUAGES]
@@ -490,6 +494,10 @@ class Controller:
                 if self.startup_error:
                     self._error(self.startup_error)
                 self._request_load()
+                # What Whisper downloads depends on a video card for whisper.cpp; asked only
+                # while neither Whisper model is on disk (after the first load, so it waits).
+                if not (self._model_installed("Whisper") or self._model_installed(catalog.FAST_WHISPER_MODEL.key)):
+                    self.worker.jobs.put(("whisper_gpu",))
                 self._pump()
             return snapshot
 
@@ -535,7 +543,7 @@ class Controller:
             if notes:
                 self._notice(". ".join(notes))
             if added:
-                self.declined.discard(self.settings.model)
+                self._forget_declined()
                 self._pump()
                 self._emit_files()
                 # Plan 07 H3: the page shows the first added file at once, also when it waits.
@@ -579,7 +587,7 @@ class Controller:
             fresh = QueuedFile(id=item.id, path=item.path, duration=item.duration,
                                saved_as=item.saved_as, saved_at=item.saved_at)
             self.files[self.files.index(item)] = fresh
-            self.declined.discard(self.settings.model)
+            self._forget_declined()
             self._emit("lines_reset", {"id": item.id})
             self._emit_file(fresh)
             self._pump()
@@ -652,6 +660,34 @@ class Controller:
             return False
         with self.lock:
             item.written[fmt] = written[0]
+            self._remember(item)
+            self._emit_file(item)
+        return True
+
+    def set_subtitles_without_punctuation(self, file_id, on):
+        """The checkbox in a file's "Файлы" menu (owner 2026-11-29: the option was "nowhere to be
+        found on actual transcript page"). It is the same setting as in Настройки, so it also
+        counts for later files; this file's saved SRT files are written again at once, so the
+        change shows in them. False when they could not be written."""
+        on = bool(on)
+        self.set_settings({"subtitles_without_punctuation": on})
+        with self.lock:
+            item = self._find(file_id)
+            if item is None or item.result is None or not item.result.segments:
+                return True
+            formats = [fmt for fmt in SUBTITLE_FORMATS if fmt in item.written]
+            if not formats:
+                return True
+            result = item.result
+            doubt_below = self.settings.doubt_light
+        try:
+            written = write_outputs(result, formats, doubt_below=doubt_below, subtitles_without_punctuation=on)
+        except (OSError, ValueError) as error:
+            with self.lock:
+                self._error(f"Не удалось перезаписать субтитры: {error}")
+            return False
+        with self.lock:
+            item.written.update(zip(formats, written))
             self._remember(item)
             self._emit_file(item)
         return True
@@ -1593,9 +1629,14 @@ class Controller:
                 s.doubt_light, s.doubt_strong = light, strong
             self._save_settings()
             self._emit("settings", self._settings_view())
-            if self._engine_key() != before:
+            if "device" in change or "whisper_cpu" in change:
+                # Whether Whisper counts as downloaded, and its size, depend on both.
+                self._emit("options", self._options())
+            # Choosing the chosen model again while it is missing asks again (after "Не сейчас").
+            again = "model" in change and not self._model_ready(s.model)
+            if self._engine_key() != before or again:
                 if "model" in change:
-                    self.declined.discard(s.model)
+                    self._forget_declined()
                 self._request_load(ask="model" in change)
                 self._pump()
                 self._emit_files()  # the waiting text may name the model
@@ -1666,6 +1707,8 @@ class Controller:
             self.declined.discard(key)
             self.asking = None  # a question about the main model gives way to this one
             self._ask_download(key)
+        # A choice made here wins over the default for PCs without a card (_download_key).
+        self.whisper_cpp_chosen = engine == "whisper.cpp"
         self.settings.whisper_cpu = engine
 
     def _whisper_cpu_back(self):
@@ -1793,20 +1836,75 @@ class Controller:
     def _model_installed(self, key):
         return catalog.installed_folder(catalog.find(key)) is not None
 
-    def _blocked_model(self):
-        """The chosen model when it is not on disk, else None."""
+    def _model_ready(self, key):
+        """True when a chosen model can read: it is on disk, or it is Whisper and faster-whisper
+        reads it on the processor (then whisper.cpp's file is not needed)."""
+        if self._model_installed(key):
+            return True
+        return key == "Whisper" and self._whisper_engine() == catalog.FAST_WHISPER_MODEL.key
+
+    def _whisper_on_processor(self):
+        """True when Whisper would read on the processor: Настройки choose "Процессор", or with
+        "Авто" whisper.cpp finds no Vulkan card (the worker's "whisper_gpu" answer). Until that
+        answer comes, the loaded model's device stands in (on the processor: no usable card);
+        with nothing loaded yet: False."""
+        if self.settings.engine_device == "cpu":
+            return True
+        if self.settings.engine_device == "gpu":
+            return False
+        if self.whisper_gpu is not None:
+            return not self.whisper_gpu
+        return (self.loaded_device or "").startswith("CPU")
+
+    def _download_key(self, model):
+        """The model a missing chosen model downloads. Whisper on the processor gets
+        faster-whisper (780 MB) instead of whisper.cpp's file (547 MB): owner's choice
+        2026-11-29, "Default on PCs without a GPU"; on a video card whisper.cpp stays. With
+        faster-whisper already on disk, or whisper.cpp picked in Настройки this session,
+        whisper.cpp's file is what Whisper needs."""
+        fast = catalog.FAST_WHISPER_MODEL.key
+        if (model == "Whisper" and self._whisper_on_processor() and not self.whisper_cpp_chosen
+                and not self._model_installed(fast)):
+            return fast
+        return model
+
+    def _forget_declined(self):
+        """The chosen model may ask again (new files, a new choice): its "Не сейчас" is forgotten,
+        also for what it downloads (faster-whisper for Whisper on the processor)."""
         model = self.settings.model
-        return None if self._model_installed(model) else model
+        self.declined.discard(model)
+        self.declined.discard(self._download_key(model))
+
+    def _ask_for_model(self, model):
+        """Ask to download what a missing chosen model needs (see _download_key). For
+        faster-whisper, Whisper on the processor is set to it, as choosing it in Настройки
+        does; "Не сейчас" or a stopped download set whisper.cpp again."""
+        key = self._download_key(model)
+        if key == catalog.FAST_WHISPER_MODEL.key:
+            if self.settings.whisper_cpu != "faster-whisper":
+                self.settings.whisper_cpu = "faster-whisper"
+                self._save_settings()
+                self._emit("settings", self._settings_view())
+            self._ask_download(key, note="Whisper будет работать на процессоре, поэтому скачивается его версия "
+                                         "для faster-whisper: она распознаёт в 1,4 раза быстрее whisper.cpp, а "
+                                         "варианты для сомнительных слов ищет в 1,6-2 раза быстрее.")
+        else:
+            self._ask_download(key)
+
+    def _blocked_model(self):
+        """The chosen model when it cannot read yet (not on disk), else None."""
+        model = self.settings.model
+        return None if self._model_ready(model) else model
 
     def _request_load(self, ask=False):
         """Load the chosen model now, while nothing runs, so the next file starts at once."""
         if not self.ready_called:
             return
         model = self.settings.model
-        if not self._model_installed(model):
+        if not self._model_ready(model):
             self._set_engine("missing", f"{catalog.model_label(model)} - не скачана")
             if ask:
-                self._ask_download(model)
+                self._ask_for_model(model)
             return
         if self.running is None and self.downloading is None:
             if self._engine_key() != self.loaded_key:
@@ -1815,13 +1913,14 @@ class Controller:
                 # Back to the model that is already loaded (a reset after choosing a missing one).
                 self._set_engine("ready", f"{catalog.model_label(model)} - {device_name(self.loaded_device)}", "")
 
-    def _ask_download(self, model):
+    def _ask_download(self, model, note=None):
+        """note: the middle paragraph of the question, instead of the model's own note."""
         if self.asking == model or self.downloading:
             return
         info = catalog.find(model)
         self.asking = model
         text = (f"Модель {catalog.model_label(model)} не входит в программу и скачивается отдельно: {size_text(info.download_size)}.\n\n"
-                f"{MODEL_NOTES.get(model, info.description)}\n\n"
+                f"{note or MODEL_NOTES.get(model, info.description)}\n\n"
                 "Если скачивание прервётся, в следующий раз оно продолжится с того же места.")
         self._emit("download", {"phase": "ask", "model": model, "title": catalog.model_label(model), "text": text, "folder": f"Папка: {downloads_dir()}"})
 
@@ -1837,9 +1936,9 @@ class Controller:
             self._pump_background()
             return
         model = self.settings.model
-        if not self._model_installed(model):
-            if model not in self.declined:
-                self._ask_download(model)
+        if not self._model_ready(model):
+            if self._download_key(model) not in self.declined:
+                self._ask_for_model(model)
             self._emit_file(item)
             self._pump_background()
             return
@@ -1889,6 +1988,9 @@ class Controller:
             if model == catalog.FAST_WHISPER_MODEL.key:
                 model = "Whisper"  # the device names the engine: "процессор, faster-whisper"
             self._set_engine("ready", f"{catalog.model_label(model)} - {device_name(device)}", f"Загружена за {seconds:.1f} с")
+        elif kind == "whisper_gpu":
+            self.whisper_gpu = bool(args[0])
+            self._emit("options", self._options())  # Whisper's download size may change
         elif kind == "load_failed":
             self.loaded_key = None
             self.failed_load = args[0]
@@ -1983,7 +2085,7 @@ class Controller:
     def _after_download_ended(self, model):
         """A stopped or failed download: if the settings chose another model meanwhile (an
         installed one), its status line and the waiting files go on with it."""
-        if model != self.settings.model and self._model_installed(self.settings.model):
+        if model != self.settings.model and self._model_ready(self.settings.model):
             self._request_load()
             self._pump()
 

@@ -244,6 +244,9 @@ class Api:
     def create_output(self, file_id, fmt):
         return self._controller.create_output(file_id, fmt)
 
+    def set_subtitles_without_punctuation(self, file_id, on):
+        return self._controller.set_subtitles_without_punctuation(file_id, on)
+
     def show_folder(self, file_id):
         return self._controller.show_folder(file_id)
 
@@ -367,9 +370,17 @@ def main(argv=None, scenario=None):
         controller.add_files([item.get("pywebviewFullPath") for item in files])
 
     def on_loaded():
-        # Python receives drops itself: only it gets the real paths of dropped files.
-        window.dom.document.events.dragover += DOMEventHandler(lambda event: None, True, True)
-        window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
+        # Python receives drops itself: only it gets the real paths of dropped files. The
+        # handler sits on the drop overlay, which covers the window while files are dragged
+        # over it, not on the document: pywebview sends each handled event to Python as JSON,
+        # with its currentTarget serialized node by node, and the whole document of a long
+        # file list took 0.6-0.8 s and 10.8 MB per event (owner 2026-11-29: a drop "just stuck
+        # like that"); the overlay takes 2 ms. No Python dragover handler for the same reason:
+        # the page's own dragover listener allows the drop. The drop bubbles on to the
+        # page's document listener, which hides the overlay. An open dialog is modal and sits
+        # above the overlay, so the dialogs (small) take drops as well.
+        for element in [window.dom.get_element("#drop-overlay")] + window.dom.get_elements("dialog"):
+            element.events.drop += DOMEventHandler(on_drop, prevent_default=True, stop_propagation=False)
 
     def on_closing():
         # While a file or a download runs, ask first: the page shows the question and

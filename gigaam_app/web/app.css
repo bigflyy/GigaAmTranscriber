@@ -278,6 +278,7 @@ button.small { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 7p
   display: flex; align-items: center; gap: 8px; text-align: left; white-space: normal; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--accent-soft); outline: none; }
 .menu-mark { width: 12px; flex: none; text-align: center; color: var(--ok); font-weight: 700; }
+.menu-mark input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); pointer-events: none; }
 .menu-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .menu-text small { color: var(--muted); font-size: 12px; }
 .menu-side { font-size: 11px; font-weight: 700; color: var(--link); }
@@ -463,6 +464,13 @@ legend { font-size: 12px; font-weight: 600; color: var(--muted); text-transform:
 .checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .checks label, .inline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 .checks input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+/* Settings: the formats as one column, the subtitles sub-option indented under the two SRT lines
+   (mock-up the owner chose 2026-11-28). */
+.formats { flex-direction: column; flex-wrap: nowrap; gap: 8px; }
+.subtitles-plain { margin-left: 24px; }
+.subtitles-plain .check-line { margin-top: 0; }
+.subtitles-plain .hint { margin: 2px 0 0 24px; font-size: 12px; }
+.subtitles-plain.off { opacity: 0.5; }
 select { min-width: 240px; align-self: flex-start; }
 input[type="number"], select {
   height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--card-line);
@@ -482,7 +490,7 @@ input[type="number"] { width: 72px; }
 
 .drop-overlay {
   position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center;
-  pointer-events: none; z-index: 10;
+  z-index: 10;  /* takes the drop itself: Python listens on it (window.py on_loaded) */
 }
 .drop-overlay div {
   padding: 28px 40px; border-radius: 16px; border: 2px dashed var(--accent); background: var(--card);

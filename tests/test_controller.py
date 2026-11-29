@@ -132,7 +132,7 @@ def test_ready_loads_the_model_and_returns_a_snapshot(app):
     # The window names the GigaAM version; a bare "RNNT" would not say which.
     assert [m["title"] for m in models] == ["GigaAM v4 RNNT", "GigaAM v4 CTC", "GigaAM v3 RNNT",
                                             "GigaAM v3 CTC", "Whisper"]
-    assert app.fake_worker.take() == [("load", ("v4-RNNT", "auto", 0))]
+    assert app.fake_worker.take() == [("load", ("v4-RNNT", "auto", 0)), ("whisper_gpu",)]  # no Whisper yet
 
 
 def test_nothing_is_sent_before_the_page_is_ready(tmp_path, monkeypatch, media):
@@ -407,6 +407,32 @@ def test_subtitles_without_punctuation_setting_reaches_files_and_jobs(app, media
     assert media[0].with_name("a-transcript.srt").read_text(encoding="utf-8").endswith("\nТекст да\n")
     app.reset_settings()
     assert app.settings.subtitles_without_punctuation is False
+
+
+def test_files_menu_checkbox_sets_the_setting_and_rewrites_this_files_subtitles(app, media):
+    """The "Файлы" menu's checkbox (owner 2026-11-29): the same setting as in Настройки; the
+    file's saved SRT files are written again at once, the other files stay as they were."""
+    app.add_files([str(media[0])])
+    item = app.files[0]
+    finish(app, media[0], [segment(0.0, 2.0, "Текст, да.")])
+    # Without saved subtitles only the setting changes.
+    assert app.set_subtitles_without_punctuation(item.id, True)
+    assert app.settings.subtitles_without_punctuation is True
+    assert config.load(app.settings_path).subtitles_without_punctuation is True
+    assert last(app.sent, "settings")["subtitles_without_punctuation"] is True
+    assert app.create_output(item.id, "srt") and app.create_output(item.id, "srt_words")
+    srt, words = media[0].with_name("a-transcript.srt"), media[0].with_name("a-transcript-words.srt")
+    txt = media[0].with_name("a-transcript.txt")
+    assert srt.read_text(encoding="utf-8").endswith("\nТекст да\n")
+    assert app.set_subtitles_without_punctuation(item.id, False)
+    assert srt.read_text(encoding="utf-8").endswith("\nТекст, да.\n")
+    assert "Текст," in words.read_text(encoding="utf-8-sig")
+    assert txt.read_text(encoding="utf-8").strip() == "Текст, да."
+    assert app.settings.subtitles_without_punctuation is False
+    assert app.set_subtitles_without_punctuation(item.id, True)
+    assert "Текст," not in words.read_text(encoding="utf-8-sig")
+    assert txt.read_text(encoding="utf-8").strip() == "Текст, да."
+    assert app.set_subtitles_without_punctuation("no such file", False)  # only the setting
 
 def test_open_output_of_a_deleted_file(app, media):
     app.add_files([str(media[0])])
@@ -1301,6 +1327,156 @@ def test_faster_whisper_download_keeps_the_status_line_and_a_stop_goes_back(app,
     assert last(app.sent, "options")["whisper_cpu"][1]["note"].endswith("Скачана.")
     app.reset_settings()
     assert app.settings.whisper_cpu == "whisper.cpp"
+
+
+# ---------------------------------------------------------------------- faster-whisper by default without a video card
+# Owner's choice 2026-11-29 ("Default on PCs without a GPU"): when Whisper would read on the
+# processor, choosing it downloads faster-whisper instead of whisper.cpp's file.
+
+def test_whisper_on_the_processor_downloads_faster_whisper(app, monkeypatch, tmp_path):
+    installed = {"v4-RNNT", "RNNT"}
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in installed)
+    app.loaded_device = "CPU"  # "Авто" and GigaAM loaded on the processor: no usable video card
+    app.fake_worker.take()
+    app.set_settings({"model": "Whisper"})
+    question = last(app.sent, "download")
+    assert question["phase"] == "ask" and question["model"] == FAST
+    assert "780 МБ" in question["text"] and "на процессоре" in question["text"]
+    assert app.settings.whisper_cpu == "faster-whisper"
+    assert last(app.sent, "settings")["whisper_cpu"] == "faster-whisper"
+    assert app.download()
+    assert ("download", FAST) in app.fake_worker.take()
+    installed.add(FAST)
+    app.handle(("download_done", FAST, tmp_path))
+    assert ("load", (FAST, "auto", 0)) in app.fake_worker.take()
+    assert app._blocked_model() is None
+    [whisper] = [model for model in app._options()["models"] if model["key"] == "Whisper"]
+    assert whisper["installed"] and whisper["note"].endswith("Скачана.")
+
+
+def test_not_now_on_faster_whisper_for_whisper_goes_back_and_the_file_waits(app, media, monkeypatch):
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT"))
+    app.loaded_device = "CPU"
+    app.set_settings({"model": "Whisper"})
+    app.decline_download()
+    assert app.settings.whisper_cpu == "whisper.cpp"
+    app.fake_worker.take()
+    app.add_files([str(media[0])])  # adding asks again, for faster-whisper again
+    assert last(app.sent, "download")["model"] == FAST
+    app.decline_download()
+    assert app.files[0].state == "waiting"
+    assert "Ждёт модель Whisper" in app._file_view(app.files[0])["status"]
+    assert not [job for job in app.fake_worker.take() if job[0] == "transcribe"]
+
+
+def test_whisper_on_a_video_card_still_downloads_whisper_cpp(app, monkeypatch):
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT"))
+    app.loaded_device = "GPU (DirectML)"
+    assert app._download_key("Whisper") == "Whisper"
+    app.set_settings({"model": "Whisper"})
+    assert last(app.sent, "download")["model"] == "Whisper"
+    assert app.settings.whisper_cpu == "whisper.cpp"
+    # "Процессор" puts Whisper on the processor even on such a PC; "Видеокарта" never does.
+    app.set_settings({"device": "CPU"})
+    assert app._download_key("Whisper") == FAST
+    app.set_settings({"device": "GPU"})
+    app.loaded_device = "CPU"
+    assert app._download_key("Whisper") == "Whisper"
+    assert app._download_key("v4-CTC") == "v4-CTC"
+
+
+def test_before_the_first_load_whisper_downloads_whisper_cpp(app, monkeypatch):
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT"))
+    app.loaded_device = ""
+    assert app._download_key("Whisper") == "Whisper"
+
+
+def test_the_video_card_check_decides_and_is_asked_only_without_whisper(app, monkeypatch):
+    """The worker's "whisper_gpu" answer (whisper.cpp's Vulkan cards) wins over the loaded
+    model's device: a Linux PC with a card reads GigaAM on the processor but keeps whisper.cpp."""
+    assert ("whisper_gpu",) in app.fake_worker.take()  # the fixture has neither Whisper model
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT"))
+    app.loaded_device = "CPU"
+    app.handle(("whisper_gpu", True))
+    assert app._download_key("Whisper") == "Whisper"
+    [whisper] = [model for model in last(app.sent, "options")["models"] if model["key"] == "Whisper"]
+    assert whisper["note"].endswith("547 МБ.")
+    app.loaded_device = "GPU (DirectML)"
+    app.handle(("whisper_gpu", False))  # no Vulkan card, even if DirectML works
+    assert app._download_key("Whisper") == FAST
+    [whisper] = [model for model in last(app.sent, "options")["models"] if model["key"] == "Whisper"]
+    assert whisper["note"].endswith("780 МБ.")
+
+
+def test_no_video_card_check_when_whisper_is_downloaded(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalog, "installed_folder", lambda info: tmp_path)
+    worker = FakeWorker()
+    control = Controller(worker, queue.Queue(), send=lambda message: None, clock=Clock(), probe=lambda path: 61.0,
+                         sound_check=fake_sound_check, desktop=FakeDesktop(), settings_path=tmp_path / "s.json")
+    control.ready()
+    assert ("whisper_gpu",) not in worker.take()
+
+
+def test_whisper_cpp_picked_in_settings_downloads_its_own_file(app, monkeypatch):
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT"))
+    app.handle(("whisper_gpu", False))
+    app.set_settings({"whisper_cpu": "faster-whisper"})
+    app.decline_download()
+    app.set_settings({"whisper_cpu": "whisper.cpp"})  # chosen by hand, not the default
+    app.set_settings({"model": "Whisper"})
+    assert last(app.sent, "download")["model"] == "Whisper"
+    assert app.settings.whisper_cpu == "whisper.cpp"
+
+
+def test_choosing_the_missing_model_again_asks_again(app, monkeypatch):
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT"))
+    app.handle(("whisper_gpu", False))
+    app.set_settings({"model": "Whisper"})
+    app.decline_download()
+    asks = len([m for m in app.sent if m["kind"] == "download"])
+    app.set_settings({"model": "Whisper"})  # the page sends this when the chosen card is clicked again
+    assert len([m for m in app.sent if m["kind"] == "download"]) == asks + 1
+    assert last(app.sent, "download")["model"] == FAST
+
+
+def test_options_follow_the_device_and_the_whisper_engine(app, monkeypatch):
+    installed = {"v4-RNNT", "RNNT", FAST}
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in installed)
+    app.set_settings({"whisper_cpu": "faster-whisper", "device": "CPU"})
+    [whisper] = [model for model in last(app.sent, "options")["models"] if model["key"] == "Whisper"]
+    assert whisper["installed"]
+    app.set_settings({"device": "GPU"})  # a video card needs whisper.cpp's own file
+    [whisper] = [model for model in last(app.sent, "options")["models"] if model["key"] == "Whisper"]
+    assert not whisper["installed"]
+
+
+def test_worker_reports_no_video_card_when_whisper_cpp_cannot_load(monkeypatch):
+    from gigaam_app import whisper_cpp
+    from gigaam_app.worker import Worker
+
+    def broken(folder=None):
+        raise OSError("no library")
+    monkeypatch.setattr(whisper_cpp.Library, "get", classmethod(lambda cls, folder=None: broken()))
+    events = queue.Queue()
+    Worker(events)._whisper_gpu()
+    assert events.get_nowait() == ("whisper_gpu", False)
+
+
+def test_faster_whisper_on_disk_reads_whisper_without_whisper_cpp(app, media, monkeypatch):
+    installed = {"v4-RNNT", "RNNT", FAST}
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in installed)
+    app.loaded_device = "CPU"
+    app.set_settings({"whisper_cpu": "faster-whisper"})
+    app.fake_worker.take()
+    app.set_settings({"model": "Whisper"})
+    assert ("load", (FAST, "auto", 0)) in app.fake_worker.take()
+    assert not [message for message in app.sent if message["kind"] == "download"]
+    app.add_files([str(media[0])])
+    [job] = [job for job in app.fake_worker.take() if job[0] == "transcribe"]
+    assert job[2] == (FAST, "auto", 0)
+    # Choosing whisper.cpp for the processor then needs whisper.cpp's own file.
+    app.set_settings({"whisper_cpu": "whisper.cpp"})
+    assert app._blocked_model() == "Whisper" and app._download_key("Whisper") == "Whisper"
 
 
 # ---------------------------------------------------------------------- faster-whisper for the main text (plan 08 C5)

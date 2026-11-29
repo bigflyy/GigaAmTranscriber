@@ -85,6 +85,8 @@ class Worker(threading.Thread):
                     self._suggest(*job[1:])
                 elif job[0] == "diarize":
                     self._diarize(*job[1:])
+                elif job[0] == "whisper_gpu":
+                    self._whisper_gpu()
             except Exception as error:  # every failure is shown in the window
                 self.events.put(("error", str(error) or type(error).__name__))
 
@@ -100,6 +102,17 @@ class Worker(threading.Thread):
                 break
         self.jobs.put(None)
         self.join(timeout)
+
+    def _whisper_gpu(self):
+        """Whether whisper.cpp finds a Vulkan video card (the check of gigaam-cli --devices).
+        The window asks before Whisper is downloaded: without a card it offers faster-whisper
+        instead of whisper.cpp's file (owner 2026-11-29). No library means no card."""
+        try:
+            from . import whisper_cpp
+            found = bool(whisper_cpp.Library.get().gpus())
+        except (OSError, RuntimeError):
+            found = False
+        self.events.put(("whisper_gpu", found))
 
     def _ensure(self, key):
         if self.engine is not None and self.engine_key == key:
