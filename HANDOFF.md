@@ -1,8 +1,10 @@
 # Handoff: state and findings
 
 Last updated 2026-11-29 (session 37): v0.9.0 published (GigaAM v4 RNNT the default and only
-bundled model; v4 CTC and v3 download from models-2); plan 09 finished. Next: CI (docs/IDEAS.md,
-Releases and updates). Session 35: plan 09 Stage B: v4 exported to ONNX, same words as upstream
+bundled model; v4 CTC and v3 download from models-2); plan 09 finished; v0.9.1 published the same
+day (drag and drop freeze, subtitles checkbox as in the mock-up, faster-whisper without a video
+card). Next: plan 10 (GigaAM VAD against Silero), then CI as plan 11 (docs/IDEAS.md, Releases and
+updates). Session 35: plan 09 Stage B: v4 exported to ONNX, same words as upstream
 PyTorch on DirectML and the CPU. Session 34: Stage A, owner's marks, subtitles
 without punctuation. Session 33: v0.8.1 (fix: window blocked when the zip was unpacked by Explorer).
 As of session 30 (2026-11-12): Plan 08 (faster suggestion search on the CPU): Stage A,
@@ -108,8 +110,12 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
     the suggestion step waits forever: Whisper is needed for the search since v4 replaced v3).
   - Builds `C:\MyProjects\GigaAmTranscriber\build\v0.9.1` (zip 597.4 MiB) and WSL
     ~/gigaam-build-091 (tar.gz 529.5 MiB), all smoke tests; release tests as for v0.9.0, same 2061
-    words. Commits 6234139, 288b4df, 4bec71a, 1883f2d not pushed: waiting for the owner's drag
-    trial and "go".
+    words. The owner dragged the 925 MB video into the build: worked; said "go". Published:
+    main pushed, annotated tag v0.9.1, release
+    https://github.com/bigflyy/GigaAmTranscriber/releases/tag/v0.9.1 (Latest), digests equal
+    SHA256SUMS.txt. The drop slowness was there since the first window (c0fa5ac, 2026-11-06) and
+    grew with the list and the transcripts; no test could see it (unit tests have no page,
+    window_check cannot make an OS file drag and runs on a short list).
   - Deleted on the owner's yes: build/v0.9.0, build/v4-export/v3new/models, build/models-2-assets,
     WSL ~/gigaam-build-090 (C: 16.4 -> 20.2 GB).
   - Queue answers given: VAD not compared (owner chose a plan: docs/plans/10-gigaam-vad.md, after
