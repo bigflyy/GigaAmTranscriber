@@ -19,6 +19,26 @@ WORD_START = "▁"  # SentencePiece marks the first piece of every word with thi
 GPU_PROVIDERS = ("CUDAExecutionProvider", "DmlExecutionProvider")
 PROVIDER_NAMES = {"CUDAExecutionProvider": "GPU (CUDA)", "DmlExecutionProvider": "GPU (DirectML)",
                   "CPUExecutionProvider": "CPU"}
+# Word confidence of a model on GigaAM v3's scale, so that one pair of doubt thresholds
+# (Settings.doubt_light 0.97, doubt_strong 0.80) fits every model, as whisper_model's
+# WHISPER_SCALE does for Whisper. Points (model's value, shown value), straight lines between.
+# GigaAM v4 is less sure of itself than v3: at v3's thresholds it underlined 1.5-1.8x more
+# words. These points give it v3's shares on the three Russian test recordings (lecture,
+# call, interview: 9.7 % below 0.97, 4.0 % below 0.80), from
+# experiments/gigaam_v4/doubt_thresholds.py (plan 09 C2). Models not listed keep their values.
+CONFIDENCE_SCALES = {
+    "v4_rnnt": ((0.0, 0.0), (0.73, 0.80), (0.906, 0.97), (1.0, 1.0)),
+    "v4_ctc": ((0.0, 0.0), (0.619, 0.80), (0.797, 0.97), (1.0, 1.0)),
+}
+
+
+def scale_confidence(value, points):
+    """value (0..1) mapped along points ((model value, shown value), ...), straight between them."""
+    value = min(1.0, max(0.0, float(value)))
+    for (low, low_value), (high, high_value) in zip(points, points[1:]):
+        if value <= high:
+            return low_value + (value - low) * (high_value - low_value) / (high - low)
+    return 1.0
 
 
 @dataclass
@@ -297,16 +317,19 @@ class AsrModel:
         after a space token in character vocabularies. Its time runs from its
         first token's frame to one frame past its last token. tokens are
         (token, frame) or (token, frame, confidence); a word's confidence is the
-        lowest among its tokens (None when none has one).
+        lowest among its tokens (None when none has one), on v3's scale (CONFIDENCE_SCALES).
         """
         words, pieces, first, last, lowest = [], [], None, None, None
+        scale = CONFIDENCE_SCALES.get(self.name)
 
         def flush():
             text = "".join(pieces).strip()
             if text:
+                confidence = None
+                if lowest is not None:
+                    confidence = round(scale_confidence(lowest, scale) if scale else lowest, 3)
                 words.append(Word(round(offset_seconds + first * self.frame_seconds, 3),
-                                  round(offset_seconds + (last + 1) * self.frame_seconds, 3), text,
-                                  None if lowest is None else round(lowest, 3)))
+                                  round(offset_seconds + (last + 1) * self.frame_seconds, 3), text, confidence))
 
         for token, frame, *rest in tokens:
             confidence = rest[0] if rest else None

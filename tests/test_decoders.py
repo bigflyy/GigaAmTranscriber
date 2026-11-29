@@ -109,11 +109,12 @@ def test_rnnt_all_blank(tmp_path):
 # ---------------------------------------------------------------- words
 
 
-def bare_model(vocab, frame_seconds=0.04):
+def bare_model(vocab, frame_seconds=0.04, name="v3_e2e_rnnt"):
     """An AsrModel with only what words() needs, without loading any ONNX file."""
     model = object.__new__(AsrModel)
     model.vocab = vocab
     model.frame_seconds = frame_seconds
+    model.name = name
     return model
 
 
@@ -193,3 +194,14 @@ def test_word_confidence_is_the_lowest_of_its_letter_tokens():
     words = model.words(tokens, offset_seconds=0.0)
     assert [(w.text, w.confidence) for w in words] == [("привет,", 0.6), ("мир", 0.99)]
     assert bare_model(["▁a"]).words([(0, 0)], 0.0)[0].confidence is None
+
+
+def test_v4_word_confidence_is_put_on_the_v3_scale():
+    # Plan 09 C2: v4's 0.906 and 0.73 count as v3's thresholds 0.97 and 0.80; v3 is unchanged.
+    tokens = [(0, 0, 0.906), (1, 1, 0.73), (2, 2, 1.0), (3, 3, 0.0), (4, 4, 0.818)]
+    vocab = ["▁a", "▁b", "▁c", "▁d", "▁e"]
+    v4 = [w.confidence for w in bare_model(vocab, name="v4_rnnt").words(tokens, 0.0)]
+    assert v4 == [0.97, 0.8, 1.0, 0.0, 0.885]
+    assert [w.confidence for w in bare_model(vocab).words(tokens, 0.0)] == [0.906, 0.73, 1.0, 0.0, 0.818]
+    ctc = [w.confidence for w in bare_model(vocab, name="v4_ctc").words(tokens[:2], 0.0)]
+    assert ctc[0] > 0.97 and 0.8 < ctc[1] < 0.97
