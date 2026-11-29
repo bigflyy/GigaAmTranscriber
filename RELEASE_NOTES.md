@@ -1,4 +1,24 @@
-# GigaAM Transcriber v0.9.0
+# GigaAM Transcriber v0.9.1
+
+Fixes and small changes after v0.9.0. The notes of v0.9.0 follow.
+
+- **Dragging files no longer freezes the window.** With a long list of files, the window
+  hung while files were dragged over it, and "Отпустите, чтобы добавить файлы" stayed on screen
+  for a long time after the drop. The size of the dropped file did not matter. Each drag event
+  made the window library copy the whole page into a 10 MB message (0.6-0.8 s per event); now
+  it copies only the drop area (2 ms).
+- **Subtitles without punctuation is easier to find.** The checkbox in **Настройки** now sits
+  right under the two subtitle formats, in a single column of formats, and stays greyed out while
+  neither subtitle file is saved automatically. The **Файлы** menu above the text has the same
+  checkbox: ticking it there also rewrites the subtitle files already saved for that recording.
+- **Whisper without a video card uses faster-whisper.** On a PC where whisper.cpp finds no
+  Vulkan video card (or with **Процессор** chosen), choosing Whisper downloads its faster-whisper
+  version (780 MB) instead of whisper.cpp's (547 MB): on the processor it reads about 1.4 times
+  faster and searches suggestions 1.6-2 times faster. PCs with a video card keep whisper.cpp.
+  Choosing whisper.cpp in **Настройки** -> **Whisper на процессоре** still downloads whisper.cpp.
+- Clicking the chosen model again after "Не сейчас" asks to download it again.
+
+## New in v0.9.0
 
 GigaAM v4, the new version of the recognition model (salute-developers, released 2026-11-27,
 MIT licence), is now the default. It writes English words and English speech in Latin letters
@@ -6,7 +26,7 @@ far better than v3, drops fillers such as "э-э" and "м-м", and is a little f
 is smaller (about 600 MB instead of 960): only GigaAM v4 RNNT is inside the app, the other
 GigaAM models download when chosen. Also new: subtitles without punctuation.
 
-## GigaAM v4
+### GigaAM v4
 
 - On four of our own recordings (a lecture with English terms, a call, an interview and a
   recording half in English) we listened to 160 places where v3 and v4 wrote different words:
@@ -23,7 +43,7 @@ GigaAM models download when chosen. Also new: subtitles without punctuation.
   put on v3's scale, so the same settings underline about as many words (lecture 6.1 % of the
   words, v3 6.2 %).
 
-## Models and downloads
+### Models and downloads
 
 - **Настройки** -> **Модель** offers GigaAM v4 RNNT (default, inside the app), GigaAM v4 CTC,
   GigaAM v3 RNNT, GigaAM v3 CTC and Whisper. The first time one that is not inside is chosen,
@@ -41,7 +61,7 @@ GigaAM models download when chosen. Also new: subtitles without punctuation.
   `Whisper`. A model that is not inside is downloaded first:
   `gigaam-cli --download RNNT`, then `gigaam-cli file.mp3 --model RNNT`.
 
-## Subtitles without punctuation
+### Subtitles without punctuation
 
 - **Настройки** -> under **Сохранять рядом с файлом**: **В субтитрах без знаков препинания**
   leaves commas, full stops, question marks and quotes out of both subtitle files (**Субтитры**
@@ -51,7 +71,7 @@ GigaAM models download when chosen. Also new: subtitles without punctuation.
 
 ## Windows
 
-`GigaAmTranscriber-v0.9.0-windows-x64.zip` (about 600 MB): unzip it anywhere and
+`GigaAmTranscriber-v0.9.1-windows-x64.zip` (about 600 MB): unzip it anywhere and
 run `GigaAmTranscriber.exe`; `gigaam-cli.exe` beside it is the command line. GigaAM v4 RNNT
 and FFmpeg are inside; GigaAM uses any DirectX 12 GPU through DirectML, Whisper any Vulkan GPU,
 both with the CPU as fallback. The EXEs are not code-signed, so Windows SmartScreen may ask
@@ -60,7 +80,7 @@ automatically.
 
 ## Linux
 
-`GigaAmTranscriber-v0.9.0-linux-x64.tar.gz` (about 530 MB): the window and
+`GigaAmTranscriber-v0.9.1-linux-x64.tar.gz` (about 530 MB): the window and
 `gigaam-cli`, GigaAM v4 RNNT inside. GigaAM and Whisper run on the CPU (the Linux app
 also carries whisper.cpp's Vulkan backend, not yet tried on a Linux GPU). Unpack it and run
 `./GigaAmTranscriber/GigaAmTranscriber`.
@@ -73,8 +93,8 @@ later), FFmpeg and, for the window, WebKitGTK 4.1:
 
 ## Downloads
 
-- `GigaAmTranscriber-v0.9.0-windows-x64.zip` - Windows app.
-- `GigaAmTranscriber-v0.9.0-linux-x64.tar.gz` - Linux app.
+- `GigaAmTranscriber-v0.9.1-windows-x64.zip` - Windows app.
+- `GigaAmTranscriber-v0.9.1-linux-x64.tar.gz` - Linux app.
 - `THIRD_PARTY_LICENSES.zip` - licences of the bundled components, one folder per app
   (`windows/`, `linux/`; also inside the app folders).
 - `FFmpeg-8.0.1-source.zip` - source of the FFmpeg build in the Windows app (GPLv3).
