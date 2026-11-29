@@ -44,6 +44,6 @@ Hugging Face ai-sage/GigaAM-v4, MIT):
 
 - [ ] **C1** Model files in a new models-N GitHub release, catalog entries, the download
   Owner's choice 2026-11-29 (asked with sizes): only v4 RNNT goes into the release zip (about 580 MiB instead of 956); v4 CTC, v3 RNNT and v3 CTC download from the models release when picked (425-466 MiB each). Re-reading a selected part then offers only the downloaded models.
-- [ ] **C2** Default model and the Whisper suggestions after A3 (if v4 writes English terms well, the Whisper check may matter less)
+- [x] **C2** Default model and the Whisper suggestions after A3 (if v4 writes English terms well, the Whisper check may matter less)
   2026-11-29 in the code: default key "v4-RNNT" (and "v4-CTC"); "RNNT"/"CTC" stay v3 so saved transcripts keep their names; settings version 3 moves an older file's RNNT or CTC to v4 RNNT; the window names models "GigaAM v4 RNNT" etc. (catalog.model_label). The Whisper search stays as it is: B3 showed v4's wrong English terms are underlined, so Whisper still reads them. Thresholds: asr.CONFIDENCE_SCALES maps v4's confidence onto v3's scale like WHISPER_SCALE (v4 RNNT 0.906 -> 0.97, 0.73 -> 0.80; v4 CTC 0.797, 0.619), matched on lecture, call and interview (experiments/gigaam_v4/doubt_thresholds.py): underlined share then 6.1 / 14.2 / 9.6 % against v3's 6.2 / 13.0 / 9.9 %; all 7 Cyrillic-spelt English terms still underlined, 3 of 25 places where v4 was wrong no longer. All 647 tests pass.
 - [ ] **C3** Release tests (RELEASE_TESTS.md), release notes, the next release
