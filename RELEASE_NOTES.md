@@ -1,56 +1,67 @@
-# GigaAM Transcriber v0.8.1
+# GigaAM Transcriber v0.9.0
 
-A fix for the Windows app: v0.8.0 did not start when the downloaded zip had been unpacked with
-Windows' own "Extract all". The window failed with "Unhandled exception in script ...
-Failed to resolve Python.Runtime.Loader.Initialize". Windows marks every file unpacked from a
-downloaded zip as "from the internet", and .NET Framework refuses to load such libraries. The
-app now removes that mark from the libraries its window needs before loading them; if the folder
-is read-only and it cannot, it says how to unblock the folder. Nothing else changed: the notes
-of v0.8.0 follow.
+GigaAM v4, the new version of the recognition model (salute-developers, released 2026-11-27,
+MIT licence), is now the default. It writes English words and English speech in Latin letters
+far better than v3, drops fillers such as "э-э" and "м-м", and is a little faster. The download
+is smaller (about 600 MB instead of 960): only GigaAM v4 RNNT is inside the app, the other
+GigaAM models download when chosen. Also new: subtitles without punctuation.
 
-If you keep v0.8.0, unblock it once instead: in PowerShell run
-`Get-ChildItem -Recurse "<the unpacked folder>" | Unblock-File`, or open the zip's
-**Properties**, tick **Unblock** and unpack it again.
+## GigaAM v4
 
-## New in v0.8.0
+- On four of our own recordings (a lecture with English terms, a call, an interview and a
+  recording half in English) we listened to 160 places where v3 and v4 wrote different words:
+  v4 was right in 88, v3 in 29, both in 28, neither in 15. In the recording half in English
+  v4 won all 40: v3 wrote English as Russian-looking gibberish.
+- Where v3 still wins: English abbreviations in a call full of network terms, which v4
+  sometimes writes in Cyrillic ("типи" for TCP, "НДП" for NTP, "айпиви шесть" for IPv6). These
+  words are underlined as doubtful, so the Whisper suggestion search reads them again and
+  offers the Latin spelling. For such recordings GigaAM v3 RNNT can still be chosen.
+- v4 has no language setting: it reads Russian and English as they come.
+- Speed, 19-minute lecture on a laptop (RTX 4070, Ryzen 7 7840HS): 7.9 s on the video card
+  (v3: 8.9 s) and 49 s on the processor (v3: 61 s). See BENCHMARK.md.
+- The wavy and dotted underlines of doubtful words mean the same as before: v4's confidence is
+  put on v3's scale, so the same settings underline about as many words (lecture 6.1 % of the
+  words, v3 6.2 %).
 
-Running subtitles for video editors, a download window that can be hidden, and a suggestion
-search that reads the most doubtful lines first. Recognition itself is the same as in v0.7.0.
+## Models and downloads
 
-### Running subtitles
+- **Настройки** -> **Модель** offers GigaAM v4 RNNT (default, inside the app), GigaAM v4 CTC,
+  GigaAM v3 RNNT, GigaAM v3 CTC and Whisper. The first time one that is not inside is chosen,
+  the app asks to download it (425-466 MB each, from this repository's `models-2` release).
+  **Распознать заново** on a selected part offers every model that is downloaded.
+- The window names the models in full ("GigaAM v4 RNNT", "GigaAM v3 CTC"), also in the list
+  line under each file.
+- Settings saved by earlier versions that chose RNNT or CTC (GigaAM v3) now start with
+  GigaAM v4 RNNT, because v3 is no longer inside the app; choose v3 again to download it.
+  Transcripts saved earlier keep their model names.
+- The downloadable GigaAM v3 models are a new export: on a video card they read every piece
+  exactly as the processor does. The v3 files inside v0.8 and earlier let the padding of a
+  batch on the video card change a few words in 1-10 % of the pieces.
+- Command line: the model names are `v4-RNNT` (default), `v4-CTC`, `RNNT` and `CTC` (GigaAM v3),
+  `Whisper`. A model that is not inside is downloaded first:
+  `gigaam-cli --download RNNT`, then `gigaam-cli file.mp3 --model RNNT`.
 
-- A new file format, **Бегущие субтитры** (`name-transcript-words.srt`): one word at a time,
-  for Adobe Premiere Pro and other video editors. Choose it in **Настройки** -> **Сохранять рядом с файлом**
-  ("SRT по одному слову") or write it for one finished file from its **Файлы** menu.
-- Each word stays on screen until the next one starts; before a pause of 1 s or longer it stays
-  at least 0.3 s. A word shorter than two frames (80 ms) is shown together with the next one.
-  No speaker names.
-- The file is UTF-8 with a byte order mark and Windows line endings: without the mark Premiere
-  garbles Russian letters. Imported into Premiere Pro 2024 (24.3): Russian text and timing
-  correct. The usual **Субтитры** file (`name-transcript.srt`) is unchanged.
-- Command line: `--formats srt_words`.
+## Subtitles without punctuation
 
-### Window
-
-- The window that downloads a model can be hidden with **Скрыть** (or Esc) while it downloads.
-  The status line then shows "Скачивание модели X: N%"; a click on it shows the window again.
-- The search for other models' suggestions reads the lines with a wavy-underlined word first,
-  then the other doubtful lines, each part in text order, so the most likely mistakes get their
-  suggestions sooner. It still reads every doubtful line.
+- **Настройки** -> under **Сохранять рядом с файлом**: **В субтитрах без знаков препинания**
+  leaves commas, full stops, question marks and quotes out of both subtitle files (**Субтитры**
+  and **Бегущие субтитры**). Capitals, hyphens inside words and numbers such as 2,5 or 10:30
+  stay; the other files keep their punctuation.
+- Command line: `--subtitles-without-punctuation`.
 
 ## Windows
 
-`GigaAmTranscriber-v0.8.1-windows-x64.zip` (about 960 MB): unzip it anywhere and
-run `GigaAmTranscriber.exe`; `gigaam-cli.exe` beside it is the command line. Both
-GigaAM models and FFmpeg are inside; GigaAM uses any DirectX 12 GPU through DirectML,
-Whisper any Vulkan GPU, both with the CPU as fallback. The EXEs are not code-signed,
-so Windows SmartScreen may ask once. Models downloaded by earlier versions (Whisper, the
-speaker models) are found automatically.
+`GigaAmTranscriber-v0.9.0-windows-x64.zip` (about 600 MB): unzip it anywhere and
+run `GigaAmTranscriber.exe`; `gigaam-cli.exe` beside it is the command line. GigaAM v4 RNNT
+and FFmpeg are inside; GigaAM uses any DirectX 12 GPU through DirectML, Whisper any Vulkan GPU,
+both with the CPU as fallback. The EXEs are not code-signed, so Windows SmartScreen may ask
+once. Models downloaded by earlier versions (Whisper, the speaker models) are found
+automatically.
 
 ## Linux
 
-`GigaAmTranscriber-v0.8.1-linux-x64.tar.gz` (about 890 MB): the window and
-`gigaam-cli`, both GigaAM models inside. GigaAM and Whisper run on the CPU (the Linux app
+`GigaAmTranscriber-v0.9.0-linux-x64.tar.gz` (about 530 MB): the window and
+`gigaam-cli`, GigaAM v4 RNNT inside. GigaAM and Whisper run on the CPU (the Linux app
 also carries whisper.cpp's Vulkan backend, not yet tried on a Linux GPU). Unpack it and run
 `./GigaAmTranscriber/GigaAmTranscriber`.
 
@@ -62,14 +73,15 @@ later), FFmpeg and, for the window, WebKitGTK 4.1:
 
 ## Downloads
 
-- `GigaAmTranscriber-v0.8.1-windows-x64.zip` - Windows app.
-- `GigaAmTranscriber-v0.8.1-linux-x64.tar.gz` - Linux app.
+- `GigaAmTranscriber-v0.9.0-windows-x64.zip` - Windows app.
+- `GigaAmTranscriber-v0.9.0-linux-x64.tar.gz` - Linux app.
 - `THIRD_PARTY_LICENSES.zip` - licences of the bundled components, one folder per app
   (`windows/`, `linux/`; also inside the app folders).
 - `FFmpeg-8.0.1-source.zip` - source of the FFmpeg build in the Windows app (GPLv3).
 - `SHA256SUMS.txt` - checksums of the files above.
 
-The Whisper models and the speaker models are assets of the separate `models-1` release or
-come from Hugging Face; the app downloads them when they are first needed.
+GigaAM v4 CTC and GigaAM v3 RNNT and CTC are assets of the separate `models-2` release; the
+Whisper models and the speaker models are assets of `models-1` or come from Hugging Face. The
+app downloads them when they are first needed and checks each file's size and SHA-256.
 
 Notes of earlier versions: https://github.com/bigflyy/GigaAmTranscriber/releases

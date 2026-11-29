@@ -19,12 +19,12 @@ and about 25 s on the CPU; see [BENCHMARK.md](BENCHMARK.md).
 
 ## Downloads
 
-- **Windows:** [`GigaAmTranscriber-v0.8.1-windows-x64.zip`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
-  (about 960 MB, 1.3 GB unpacked). Unzip it anywhere and run `GigaAmTranscriber.exe`.
-  No Python, CUDA or FFmpeg is needed; both GigaAM models are inside (Whisper is a
-  547 MB download the first time it is chosen).
-- **Linux:** [`GigaAmTranscriber-v0.8.1-linux-x64.tar.gz`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
-  (about 890 MB, 1.2 GB unpacked). Unpack it and run `./GigaAmTranscriber/GigaAmTranscriber`.
+- **Windows:** [`GigaAmTranscriber-v0.9.0-windows-x64.zip`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+  (about 600 MB, 920 MB unpacked). Unzip it anywhere and run `GigaAmTranscriber.exe`.
+  No Python, CUDA or FFmpeg is needed; GigaAM v4 RNNT is inside (GigaAM v4 CTC, the GigaAM v3
+  models and Whisper are downloads of 425-547 MB the first time one is chosen).
+- **Linux:** [`GigaAmTranscriber-v0.9.0-linux-x64.tar.gz`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+  (about 530 MB, 880 MB unpacked). Unpack it and run `./GigaAmTranscriber/GigaAmTranscriber`.
   Recognition runs on the CPU. The system must have glibc 2.39 or newer (Ubuntu 24.04,
   Debian 13, Fedora 40 and later), FFmpeg and, for the window, WebKitGTK 4.1:
   `sudo apt install ffmpeg gir1.2-webkit2-4.1` (Fedora:
