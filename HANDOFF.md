@@ -84,6 +84,36 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
   digests equal SHA256SUMS.txt, the published SHA256SUMS.txt is byte-equal to the local one.
 - Not done: the Docker images (publish-containers.yml is manual, workflow_dispatch; its version
   input still defaults to v0.2.0). The owner did not try the build by hand before the release.
+- v0.9.1 (same session, after the owner's trial of v0.9.0):
+  - The no-punctuation checkbox departed from the owner's mock-up (it sat under the whole format
+    row, greyed out). Now formats are one column, the checkbox is indented under the two SRT
+    lines, greyed while neither is saved (owner's choice), and it is also a checkbox line in the
+    Файлы menu that rewrites that file's saved SRT files (controller.set_subtitles_without_punctuation).
+  - faster-whisper for Whisper without a video card (owner's choice "Default on PCs without a
+    GPU"): worker job whisper_gpu (whisper.cpp's Vulkan cards, asked at start only while neither
+    Whisper model is on disk); controller._whisper_on_processor / _download_key / _model_ready.
+    whisper.cpp picked by hand in Настройки this session still downloads whisper.cpp
+    (whisper_cpp_chosen, session only).
+  - Drag and drop froze the window with a long file list (owner's 925 MB video stayed on
+    "Отпустите..."; it was added in the end): pywebview serializes every forwarded event with its
+    currentTarget node by node; on the document that was 0.6-0.8 s and 10.8 MB per event, and the
+    Python dragover handler fired that on every dragover. Now Python listens on #drop-overlay
+    (takes pointer events while shown) and the dialogs, no Python dragover; mouse moves, clicks and
+    Esc hide a stuck overlay. Measured 2 ms per event (scratchpad drop_cost.py on a copy of the
+    owner's history). A real drag is untested (needs the mouse): the owner tries the build.
+  - Opus review (Codex quota said NO): 7 findings, all checked and fixed (drops on modal dialogs,
+    stuck overlay, startup with saved Whisper missing, whisper.cpp never downloadable, stale
+    options, choosing the missing model again, Linux with a Vulkan card).
+  - Tests 659 passed, 4 skipped; window_check --whisper --fast-whisper 163/163 (without --whisper
+    the suggestion step waits forever: Whisper is needed for the search since v4 replaced v3).
+  - Builds `C:\MyProjects\GigaAmTranscriber\build\v0.9.1` (zip 597.4 MiB) and WSL
+    ~/gigaam-build-091 (tar.gz 529.5 MiB), all smoke tests; release tests as for v0.9.0, same 2061
+    words. Commits 6234139, 288b4df, 4bec71a, 1883f2d not pushed: waiting for the owner's drag
+    trial and "go".
+  - Deleted on the owner's yes: build/v0.9.0, build/v4-export/v3new/models, build/models-2-assets,
+    WSL ~/gigaam-build-090 (C: 16.4 -> 20.2 GB).
+  - Queue answers given: VAD not compared (owner chose a plan: docs/plans/10-gigaam-vad.md, after
+    v0.9.1); Habr article read, ideas in docs/IDEAS.md. CI becomes plan 11.
 
 ## Session 36 (2026-11-29): v4 speed, v4 as the default in the code (plan 09 B4, C1-C2 started)
 
