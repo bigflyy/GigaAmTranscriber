@@ -1,6 +1,7 @@
 # Handoff: state and findings
 
-Last updated 2026-11-29 (session 37): v0.9.0 published (GigaAM v4 RNNT the default and only
+Last updated 2026-11-29 (session 38): plan 10 Stage A measured (A1-A3), review page built,
+waiting for the owner's marks (A4); findings in docs/plans/10-gigaam-vad.md. Session 37: v0.9.0 published (GigaAM v4 RNNT the default and only
 bundled model; v4 CTC and v3 download from models-2); plan 09 finished; v0.9.1 published the same
 day (drag and drop freeze, subtitles checkbox as in the mock-up, faster-whisper without a video
 card). Next: plan 10 (GigaAM VAD against Silero), then CI as plan 11 (docs/IDEAS.md, Releases and
@@ -58,6 +59,18 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
   cue breaks stay at sentence ends; speaker "Name: " stays. Tests only (632 pass); not tried in
   Premiere. Released in v0.9.0.
 - v0.9.0 published 2026-11-29 (session 37). Nothing waits for a release now; main is pushed.
+
+## Session 38 (2026-11-29): plan 10 Stage A (GigaAM VAD against Silero)
+
+- Scripts experiments/gigaam_vad (export_vad.py: gigaam-v4 venv; cut_and_read.py: app venv
+  ~/.venvs/gigaam-app; vad_review.py: any Python). Data build/gigaam-vad-test (35 MB): model/
+  (vad_windows.onnx, upstream vad.onnx, export.json), NAME/CUT.json, probs.npz, summary.json,
+  review.html (owner's recordings: local only, never publish). Numbers in plan 10.
+- GigaAM VAD checkpoint (5.2 MB) downloaded into ~/.cache/gigaam/vad.ckpt.
+- AsrModel.words can give confidence None (cut_and_read stores it as null).
+- Queue: the hook wrapped `python -I experiments/gigaam_vad/vad_review.py` (stdlib only) as an
+  8 GB gpu job because the line says gigaam; wrap such lines yourself with --kind tests --ram-gb 1.
+- C: 14.9 GB free at the end of the session (below 20 GB; nothing large written here).
 
 ## Session 37 (2026-11-29): v0.9.0 published (plan 09 C1, C3)
 
