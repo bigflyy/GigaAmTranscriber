@@ -59,6 +59,7 @@ models, Stage E speaker diarization) and plan 02 (D1-D3).
 
 ## Finished
 
+- 2026-11-28: GigaAM v4: "giga am v4 just dropped. can we update and test it already?" Finished 2026-11-29: v0.9.0 with GigaAM v4 RNNT as the default (docs/plans/09-gigaam-v4.md; v4 CTC and v3 download from the models-2 release).
 - 2026-11-28: save without punctuation, "for subtitles for example": "we need a mode to export without punctuation ... idk where to place it. as another checkbox or smh?" Owner chose one checkbox for both SRT files under the format list. Finished 2026-11-28: commit 339a240 ("В субтитрах без знаков препинания"), waits for the next release.
 - 2026-11-09: the window is cluttered and inconsistent after speakers: "i feel like the gui is very cluttered now ... you need to organize it somehow and declutter i guess. some buttons are showed one way and some are the other way". Started 2026-11-09 (session 20): docs/plans/07-speaker-labels.md Stage G (owner chose layout A2). Finished 2026-11-10: released in v0.6.0 (plan 07 G5, E1).
 - 2026-11-09: a switch to show or hide the speakers once a file has them: "there is no switch on / off when we segmented". Started 2026-11-09 (session 20): docs/plans/07-speaker-labels.md Stage G (owner chose layout A2). Finished 2026-11-10: the Говорящие switch, released in v0.6.0 (plan 07 G3).

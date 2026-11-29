@@ -1,7 +1,9 @@
 # Handoff: state and findings
 
-Last updated 2026-11-29 (session 35): plan 09 Stage B: v4 exported to ONNX, same words as upstream
-PyTorch on DirectML and the CPU; speed waits for a free PC (B4). Session 34: Stage A, owner's marks, subtitles
+Last updated 2026-11-29 (session 37): v0.9.0 published (GigaAM v4 RNNT the default and only
+bundled model; v4 CTC and v3 download from models-2); plan 09 finished. Next: CI (docs/IDEAS.md,
+Releases and updates). Session 35: plan 09 Stage B: v4 exported to ONNX, same words as upstream
+PyTorch on DirectML and the CPU. Session 34: Stage A, owner's marks, subtitles
 without punctuation. Session 33: v0.8.1 (fix: window blocked when the zip was unpacked by Explorer).
 As of session 30 (2026-11-12): Plan 08 (faster suggestion search on the CPU): Stage A,
 C1, C2 (faster-whisper int8 as a CPU option for the search), C4 (measured), C5 (faster-whisper
@@ -46,15 +48,42 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
   Done: `C:\MyProjects\GigaAmTranscriber\build\guide\running-subtitles-guide.pdf` (13 pages,
   source guide.html + img/ beside it, rendered with Edge headless). App shots show 0.7.0 in the
   title (taken before the version bump); the guide says v0.8.0.
-- v0.8.0 published 2026-11-27 (session 32, below). Nothing waits for a release now.
-- Since v0.8.1: subtitles without punctuation (commit 339a240, owner 2026-11-28 chose one
+- v0.8.0 published 2026-11-27 (session 32, below).
+- Subtitles without punctuation (commit 339a240, owner 2026-11-28 chose one
   checkbox for both SRT files, mock-up option 1): Настройки -> under the format row
   "В субтитрах без знаков препинания", key subtitles_without_punctuation (default false), CLI
   --subtitles-without-punctuation. Capitals, hyphens inside words, 2,5 / 10:30, % # & @ / * stay;
   cue breaks stay at sentence ends; speaker "Name: " stays. Tests only (632 pass); not tried in
-  Premiere.
-- Not pushed: main is ahead of origin by the session 34 commits (5b98918..c6b8228). Owner
-  2026-11-28: "wait for release" - push them with the next release, not before.
+  Premiere. Released in v0.9.0.
+- v0.9.0 published 2026-11-29 (session 37). Nothing waits for a release now; main is pushed.
+
+## Session 37 (2026-11-29): v0.9.0 published (plan 09 C1, C3)
+
+- Owner chose v0.9.0 (AskUserQuestion). C: was 18.4 GB free; on the owner's yes deleted
+  build/v0.8.1 (3.2 GB) and WSL ~/gigaam-build-081 (1.2 GB): 21.6 GB free before the builds.
+- Version commit 3134ff1 (RELEASE_NOTES.md rewritten for v0.9.0, README sizes,
+  tools/wsl_build.sh example). Full suite 647 passed, 4 skipped.
+- Windows build `C:\MyProjects\GigaAmTranscriber\build\v0.9.0` (agg-queue priority 1, same command
+  as v0.8.0 below with --out build/v0.9.0): app 920 MiB, zip 597.4 MiB; smoke tests CPU, DirectML
+  (GigaAM v4 RNNT), Whisper Vulkan 2.3 s / CPU 10.7 s, faster-whisper 7.4 s, speakers, window.
+  Linux WSL ~/gigaam-build-090: 881 MiB, tar.gz 529.5 MiB; CLI, Whisper CPU 18.2 s,
+  faster-whisper 11.3 s, speakers, missing-WebKit message, window. sha256sum -c OK.
+- Release tests (scratchpad, built app): window (gui_smoke_test --audio) on the 19 min lecture,
+  transcript after 14.4 s ("готово за 12 с", 92x), DirectML, underlines and the suggestion search
+  start; CLI on the lecture DirectML and CPU and the window's text byte-identical (2061 words);
+  settings {"version":2,"model":"RNNT"}, CTC, and an unversioned RNNT file all load GigaAM v4
+  RNNT; a version-3 file with RNNT and --model v4-CTC without downloads say "not downloaded yet
+  ... gigaam-cli --download X" (exit 2); --list-models shows v4-RNNT bundled, the rest downloads.
+- Queue gotcha: a gpu job without a size waits for 8 GB of commit headroom (keeps 8 GB free);
+  the window test waited 11 min for it. Give --ram-gb 4 --gpu-gb 3 for app-sized tests.
+- Owner said yes to publish. models-2 created (`--latest=false`, notes in build/v0.9.0/models-2-notes.md)
+  with the 10 files; GitHub digests equal catalog SHA-256. The built CLI downloaded v3 RNNT from it
+  into an empty GIGAAM_DOWNLOADS and read the lab clip on DirectML. Then main pushed
+  (a951c21..3134ff1), annotated tag v0.9.0, release
+  https://github.com/bigflyy/GigaAmTranscriber/releases/tag/v0.9.0 (Latest) with the five assets;
+  digests equal SHA256SUMS.txt, the published SHA256SUMS.txt is byte-equal to the local one.
+- Not done: the Docker images (publish-containers.yml is manual, workflow_dispatch; its version
+  input still defaults to v0.2.0). The owner did not try the build by hand before the release.
 
 ## Session 36 (2026-11-29): v4 speed, v4 as the default in the code (plan 09 B4, C1-C2 started)
 
