@@ -41,6 +41,7 @@ models, Stage E speaker diarization) and plan 02 (D1-D3).
 ## Releases and updates
 
 - 2026-11-29: CI/CD and updates for users: "is there ci cd possiblity? and so they could update their apps? or is it warp project responsobility?" Today releases are built and smoke-tested on the owner's PC (tools/build_windows.py, tools/wsl_build.sh) and uploaded by hand; only the Docker images have a workflow; the app never checks for a new version. Parts: GitHub Actions builds the Windows zip and Linux tar.gz with CPU smoke tests (GPU checks stay local: hosted runners have no GPU); the app says "Вышла версия X" at start (GitHub latest release); installing and updating itself is what C:\MyProjects\warp plans (download, run, update, remove, import from GitHub Releases).
+  2026-11-29, owner: "should we make CI CD? what would it take cost and give?" Estimate given: free (public repo, standard runners); step 1, unit tests on every push on Windows and Linux, about an hour to set up, 3-5 min per run; step 2, release builds (PyInstaller, whisper.cpp with the Vulkan SDK, the pinned FFmpeg, models from our releases, v4 RNNT would need a models release copy), 1-2 sessions to set up, 30-45 min per run, uploads a draft release. Gives: builds off the shared PC (memory waits, several GB on C:), clean-machine builds, early test failures. Does not give: GPU checks (no GPU on hosted runners; they stay local before publishing) or user updates. Suggested order: step 1 now, step 2 after the GigaAM v4 release.
 
 ## Started
 
