@@ -56,6 +56,50 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
 - Not pushed: main is ahead of origin by the session 34 commits (5b98918..c6b8228). Owner
   2026-11-28: "wait for release" - push them with the next release, not before.
 
+## Session 36 (2026-11-29): v4 speed, v4 as the default in the code (plan 09 B4, C1-C2 started)
+
+- Speed measured on an idle PC (BENCHMARK.md "GigaAM v4 against v3"): v4 nowhere slower, CPU
+  about 20 % faster; CTC no faster than RNNT on either device; threads: keep 8.
+  Gotcha: editing gigaam_app/ while a queued experiment runs breaks every later Python start of
+  that run (each one imports the code fresh): the second speed pass was lost that way. Edit only
+  tests/docs while app-importing jobs run, or work in a worktree.
+- Owner's choice 2026-11-29: only v4 RNNT goes into the release zip (about 580 MiB); v4 CTC,
+  v3 RNNT and v3 CTC download from a new models-2 release (catalog.MODELS_2_URL).
+- Code: keys "v4-RNNT" (default, engine.DEFAULT_MODEL)
+  and "v4-CTC"; "RNNT" and "CTC" keep meaning v3, so saved transcripts keep their model names.
+  The window shows catalog.model_label ("GigaAM v4 RNNT"), also in its status lines, the download
+  window and the suggestion cards. Settings version 3: older files (and files without a version)
+  that chose RNNT or CTC load with v4 RNNT (v3 is no longer bundled; no download is asked).
+  Re-reading a part offers v4 RNNT, v4 CTC, v3 RNNT, v3 CTC, Whisper (the downloaded ones).
+  Whisper's text is checked by v4 RNNT. Docker image exports v4_rnnt and v4_ctc.
+- Doubt thresholds (C2): asr.CONFIDENCE_SCALES puts v4's word confidence on v3's scale, as
+  WHISPER_SCALE does for Whisper: v4 RNNT 0.906 -> 0.97, 0.73 -> 0.80 (CTC 0.797, 0.619), matched
+  on the three Russian recordings (experiments/gigaam_v4/doubt_thresholds.py --match lecture
+  call2023 interview). Then v4 underlines like v3 there (lecture 6.1 % vs 6.2 %, call 14.2 vs 13.0,
+  interview 9.6 vs 9.9); all 7 Cyrillic-spelt English terms stay underlined; 3 of the 25 marked
+  places where v4 was wrong lose their underline. Matching on all four files was skewed by
+  Аудиозапись (half English, v3 gibberish with low confidence, half of all words).
+- v3 re-export check (owner chose the re-export for models-2, 2026-11-29): on DirectML the
+  re-exported v3 RNNT and CTC read every piece of the four recordings exactly as the CPU does
+  (842 of 842); the files shipped up to v0.8 differ in 1-10 % of pieces (CTC interview 28 of
+  286), the GPU batch padding leak. Files: build/v4-export/v3new/models (export), readings and
+  compare.py beside them.
+- Release assets staged as hard links in build/models-2-assets (v4_ctc, v3_e2e_rnnt, v3_e2e_ctc;
+  tools/stage_model_assets.py --link), catalog entries filled. NOT uploaded: the models-2 release
+  does not exist yet; create it and upload (gh release upload models-2 build/models-2-assets/*)
+  with the next app release, after the owner's yes. models/v3_e2e_* are still the old shipped
+  files (only tests and experiments use them now; the build bundles v4_rnnt only).
+- Codex review (gpt-6.2-astra high, saved in C:\Users\User\.claude\tools\codex-review\data\reviews\20261129-073303-GigaAmTranscriber.md):
+  fixed: a Stop on a download still waiting behind a running file cancelled the file instead
+  (now held until the download starts; errors meanwhile go to the file); a stopped or failed
+  download left waiting files stuck and a stale "не скачана" when another installed model was
+  chosen meanwhile; after "Не сейчас" a click on the chosen model asks again; bare keys in the
+  suggestion status, close question, load-failed line and the CLI; Docker docs for downloads
+  (GIGAAM_DOWNLOADS in the mounted folder); staging tool's upload example; tests that assumed
+  bundled v3. Left: "--download RNNT file" transcribes with --model or the settings (documented
+  as two steps); the container workflow's version input still defaults to v0.2.0 (enter the
+  real version when publishing).
+
 ## Session 35 (2026-11-29): GigaAM-v4 on ONNX Runtime (plan 09 B1-B3, B4 parity)
 
 - Details and numbers in docs/plans/09-gigaam-v4.md (B1-B4). Short: vendored gigaam/ = upstream
