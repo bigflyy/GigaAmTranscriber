@@ -31,7 +31,7 @@ def build_parser():
         description="Transcribe speech in audio or video files with GigaAM (Russian) or Whisper.")
     parser.add_argument("files", nargs="*", type=Path, help="audio or video files")
     parser.add_argument("-o", "--out-dir", type=Path, help="output folder (default: beside each file)")
-    parser.add_argument("--model", choices=tuple(MODELS), help="recognition model (default: RNNT)")
+    parser.add_argument("--model", choices=tuple(MODELS), help="recognition model (default: v4-RNNT, GigaAM v4; RNNT and CTC are GigaAM v3)")
     parser.add_argument("--language", metavar="CODE",
                         help='Whisper only: speech language such as "en" or "ru", or "auto" to detect it '
                              "(default: the settings file, else auto)")
@@ -244,9 +244,10 @@ def main(argv=None):
         print(error, file=sys.stderr)
         return 2
     if args.language and not transcriber.uses_language:
-        print(f"Note: --language is for Whisper; {model} recognises Russian only.", file=sys.stderr)
+        print(f"Note: --language is for Whisper; {catalog.model_title(model)} has no language setting.",
+              file=sys.stderr)
     # device_label says "CPU (faster-whisper)" when faster-whisper reads Whisper's text.
-    say(f"{model} on {transcriber.device_label}, loaded in {transcriber.load_seconds:.1f} s")
+    say(f"{catalog.model_label(model)} on {transcriber.device_label}, loaded in {transcriber.load_seconds:.1f} s")
     speaker_model = None
     if speakers is not None:
         speaker_model = load_speaker_model(device, threads, args.quiet)

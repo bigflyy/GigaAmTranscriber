@@ -28,7 +28,7 @@ import time
 from . import audio as audio_module, catalog, config, diarize, faster_whisper_model, fix
 from .audio import wav_clip
 from .audio_server import AudioServer
-from .engine import MODELS, Transcript
+from .engine import DEFAULT_MODEL, MODELS, Transcript
 from .history import Entry, new_key
 from .outputs import FORMATS, llm_text, plain_text, timestamped_text, write_outputs
 from .paths import downloads_dir, ffmpeg_executable
@@ -52,8 +52,12 @@ OUTPUT_CHIPS = (("txt", "TXT", "Текст"), ("timestamps", "TXT", "С тайм
                 ("llm", "TXT", "Для ИИ"))
 # Russian notes for the model choice; catalog descriptions are English.
 MODEL_NOTES = {
-    "RNNT": "Русский язык, пунктуация и заглавные буквы. Выбрана по умолчанию.",
-    "CTC": "Русский язык, пунктуация и заглавные буквы. Немного быстрее RNNT.",
+    "v4-RNNT": "Русский и английский язык, пунктуация и заглавные буквы. Выбрана по умолчанию.",
+    "v4-CTC": "GigaAM v4 с другим способом расшифровки: русский и английский, пунктуация и заглавные буквы. "
+              "Обычно чуть менее точна, чем v4 RNNT.",
+    "RNNT": "Предыдущая версия GigaAM: русский язык, пунктуация и заглавные буквы. Английские сокращения "
+            "(TCP, GPT) пишет латиницей, v4 часто пишет их русскими буквами.",
+    "CTC": "Предыдущая версия GigaAM с другим способом расшифровки: русский язык, пунктуация и заглавные буквы.",
     "Whisper": "Whisper large-v3-turbo: 99 языков, английские термины пишет латиницей. "
                "Медленнее GigaAM примерно в 2,5 раза; на русском GigaAM обычно точнее.",
     # The download question of plan 08 C2 (the mock-up the owner saw); since C5 it also reads
@@ -75,7 +79,7 @@ LANGUAGES = (("auto", "Определять автоматически"), ("ru",
 WAITING, RUNNING, DONE, CANCELLED, FAILED = "waiting", "running", "done", "cancelled", "failed"
 # Models that give a reading when a selected part is recognised again (plan 03), in this order.
 # Whisper only when it is downloaded.
-REREAD_MODELS = ("RNNT", "CTC", "Whisper")
+REREAD_MODELS = ("v4-RNNT", "v4-CTC", "RNNT", "CTC", "Whisper")
 # The most speakers the window lets the user name as the known count (plan 07 C3).
 MAX_SPEAKERS = 20
 # Plan 07 H2: the speech search settings the window shows under "Дополнительно", with the
@@ -248,6 +252,11 @@ class Controller:
         self.running = None          # the QueuedFile on the worker, if any
         self.downloading = None      # model key being downloaded
         self.download_started = None
+        # The worker runs one job at a time, so an accepted download may wait behind a file.
+        # Until its first progress event the shared cancel flag belongs to that other job:
+        # a stop then is kept here and passed on when the download has started.
+        self.download_progressed = False
+        self.download_stop_wanted = False
         self.asking = None           # model key the download question is open for
         self.declined = set()        # models the user said "not now" to
         self.loaded_key = None
@@ -357,7 +366,7 @@ class Controller:
     def _detail(self, item):
         """The short line under the name in the list; a finished file also names its model."""
         length = duration_text(item.duration) + " - " if item.duration else ""
-        model = f", {item.model}" if item.model else ""
+        model = f", {catalog.model_label(item.model)}" if item.model else ""
         if item.state == WAITING:
             return length + "в очереди"
         if item.state == DONE:
@@ -373,7 +382,7 @@ class Controller:
         if item.state == WAITING:
             model = self.settings.model
             if self._blocked_model() == model and self.running is None:
-                return f"Ждёт модель {model}: она ещё не скачана. Скачайте её в настройках или выберите другую."
+                return f"Ждёт модель {catalog.model_label(model)}: она ещё не скачана. Скачайте её в настройках или выберите другую."
             if self.running:
                 return "В очереди. Распознавание начнётся после текущего файла."
             if self.diarizing is not None or self.speaker_download is not None:
@@ -419,7 +428,7 @@ class Controller:
             if not info.bundled:
                 installed = catalog.installed_folder(info) is not None
                 note += " Скачана." if installed else f" Скачивается отдельно, {size_text(info.download_size)}."
-            models.append({"key": key, "title": key, "note": note, "language": info.model_type == "whisper",
+            models.append({"key": key, "title": catalog.model_label(key), "note": note, "language": info.model_type == "whisper",
                            "installed": installed})
         languages = [{"key": code, "label": name} for code, name in LANGUAGES]
         if self.settings.language not in dict(LANGUAGES):
@@ -880,13 +889,13 @@ class Controller:
 
     def _suggest_models(self, item):
         """The installed model that reads the doubtful words again: Whisper for GigaAM's text,
-        GigaAM RNNT for Whisper's. Measured on the 455 s lecture (plan 06 A5, 2026-11-08):
+        GigaAM v4 RNNT (the default) for Whisper's. Measured on the 455 s lecture (plan 06 A5, 2026-11-08):
         Whisper's offers were right in about half the places (the English terms), CTC's in 1
         of 11 (half-Latin words like "Lнt 4."), so CTC is not asked.
         Whisper on the processor is faster-whisper when Настройки choose it and it is
         downloaded (plan 08 C2); on a video card it stays whisper.cpp."""
         if self._own_model(item) == "Whisper":
-            wanted = "RNNT"
+            wanted = DEFAULT_MODEL
         elif self._fast_search(item):
             wanted = catalog.FAST_WHISPER_MODEL.key
         else:
@@ -929,7 +938,7 @@ class Controller:
                         "can_cancel": False, "searched": searched}
             text = f"Ищу варианты для сомнительных слов: {search['done']} из {search['total']}"
             if search.get("loading"):
-                text += f" (загрузка {search['loading']}...)"
+                text += f" (загрузка {catalog.model_label(search['loading'])}...)"
             return {"text": text, "can_find": False, "busy": True, "can_cancel": True, "searched": searched}
         if item.id in self.suggest_queue:
             return {"text": "Варианты для сомнительных слов: в очереди", "can_find": False, "busy": True,
@@ -1625,11 +1634,11 @@ class Controller:
             self.asking = None
             self.downloading = model
             self.download_started = self.clock()
-            self.worker.cancel.clear()
-            self.worker.jobs.put(("download", model))
+            self.download_progressed = self.download_stop_wanted = False
+            self.worker.jobs.put(("download", model))  # the worker clears its cancel flag when it starts
             self.engine_before = dict(self.engine)  # put back after a download of faster-whisper
-            self._set_engine("busy", f"Скачивание модели {model}...")
-            self._emit("download", {"phase": "progress", "model": model, "fraction": 0.0,
+            self._set_engine("busy", f"Скачивание модели {catalog.model_label(model)}...")
+            self._emit("download", {"phase": "progress", "model": model, "title": catalog.model_label(model), "fraction": 0.0,
                                     "status": "Подключение..."})
             return True
 
@@ -1668,7 +1677,10 @@ class Controller:
     def cancel_download(self):
         with self.lock:
             if self.downloading:
-                self.worker.cancel.set()
+                if self.download_progressed:
+                    self.worker.cancel.set()
+                else:
+                    self.download_stop_wanted = True  # set at its first progress event
             return True
 
     def close_question(self):
@@ -1681,7 +1693,7 @@ class Controller:
                 parts.append(f"Идёт распознавание файла {self.running.path.name}. "
                              "Оно остановится; текст, распознанный до этого, сохранится.")
             if self.downloading:
-                parts.append(f"Идёт скачивание модели {self.downloading}. "
+                parts.append(f"Идёт скачивание модели {catalog.model_label(self.downloading)}. "
                              "Скачанная часть останется, в следующий раз скачивание продолжится.")
             if self.diarizing is not None:
                 item = self._find(self.diarizing["id"])
@@ -1792,22 +1804,26 @@ class Controller:
             return
         model = self.settings.model
         if not self._model_installed(model):
-            self._set_engine("missing", f"{model} - не скачана")
+            self._set_engine("missing", f"{catalog.model_label(model)} - не скачана")
             if ask:
                 self._ask_download(model)
             return
-        if self.running is None and self.downloading is None and self._engine_key() != self.loaded_key:
-            self.worker.jobs.put(("load", self._engine_key()))
+        if self.running is None and self.downloading is None:
+            if self._engine_key() != self.loaded_key:
+                self.worker.jobs.put(("load", self._engine_key()))
+            elif self.engine.get("state") in ("missing", "error"):
+                # Back to the model that is already loaded (a reset after choosing a missing one).
+                self._set_engine("ready", f"{catalog.model_label(model)} - {device_name(self.loaded_device)}", "")
 
     def _ask_download(self, model):
         if self.asking == model or self.downloading:
             return
         info = catalog.find(model)
         self.asking = model
-        text = (f"Модель {model} не входит в программу и скачивается отдельно: {size_text(info.download_size)}.\n\n"
+        text = (f"Модель {catalog.model_label(model)} не входит в программу и скачивается отдельно: {size_text(info.download_size)}.\n\n"
                 f"{MODEL_NOTES.get(model, info.description)}\n\n"
                 "Если скачивание прервётся, в следующий раз оно продолжится с того же места.")
-        self._emit("download", {"phase": "ask", "model": model, "text": text, "folder": f"Папка: {downloads_dir()}"})
+        self._emit("download", {"phase": "ask", "model": model, "title": catalog.model_label(model), "text": text, "folder": f"Папка: {downloads_dir()}"})
 
     def _pump(self):
         """Start the next waiting file if nothing runs; with no file to start, the speaker
@@ -1862,9 +1878,9 @@ class Controller:
         if kind == "loading":
             model = "Whisper (faster-whisper)" if args[0] == catalog.FAST_WHISPER_MODEL.key else args[0]
             self.loaded_device = ""
-            self._set_engine("busy", f"Загрузка модели {model}...")
+            self._set_engine("busy", f"Загрузка модели {catalog.model_label(model)}...")
             if item:
-                item.phase = f"Загрузка модели {model}..."
+                item.phase = f"Загрузка модели {catalog.model_label(model)}..."
                 self._emit_file(item)
         elif kind == "loaded":
             device, seconds, model = args
@@ -1872,11 +1888,11 @@ class Controller:
             self.loaded_device = device
             if model == catalog.FAST_WHISPER_MODEL.key:
                 model = "Whisper"  # the device names the engine: "процессор, faster-whisper"
-            self._set_engine("ready", f"{model} - {device_name(device)}", f"Загружена за {seconds:.1f} с")
+            self._set_engine("ready", f"{catalog.model_label(model)} - {device_name(device)}", f"Загружена за {seconds:.1f} с")
         elif kind == "load_failed":
             self.loaded_key = None
             self.failed_load = args[0]
-            self._set_engine("error", f"{args[0]} - не загрузилась", args[1])
+            self._set_engine("error", f"{catalog.model_label(args[0])} - не загрузилась", args[1])
         elif kind == "status" and item:
             item.phase = args[0]
             item.recognising_since = self.clock()
@@ -1939,16 +1955,17 @@ class Controller:
     def _worker_error(self, text):
         if self.speaker_download is not None and not self.downloading and not self.running:
             self._speaker_download_failed(text)
-        elif self.downloading:
+        elif self.downloading and (self.download_progressed or self.running is None):
             model, self.downloading = self.downloading, None
             self.declined.add(model)
             if model == catalog.FAST_WHISPER_MODEL.key:
                 self._whisper_cpu_back()
                 self._set_engine(**self.engine_before)
             else:
-                self._set_engine("error", f"{model} - не скачана", text)
+                self._set_engine("error", f"{catalog.model_label(model)} - не скачана", text)
             self._emit("download", {"phase": "failed", "model": model, "text": ""})
-            self._error(f"Не удалось скачать модель {model}: {text}")
+            self._error(f"Не удалось скачать модель {catalog.model_label(model)}: {text}")
+            self._after_download_ended(model)
         elif self.running:
             self.failed_load = None
             item, self.running = self.running, None
@@ -1959,21 +1976,32 @@ class Controller:
             self._pump()
         elif self.failed_load:
             model, self.failed_load = self.failed_load, None
-            self._error(f"Не удалось загрузить модель {model}: {text}", source="engine")
+            self._error(f"Не удалось загрузить модель {catalog.model_label(model)}: {text}", source="engine")
         else:
             self._error("Ошибка: " + text)
+
+    def _after_download_ended(self, model):
+        """A stopped or failed download: if the settings chose another model meanwhile (an
+        installed one), its status line and the waiting files go on with it."""
+        if model != self.settings.model and self._model_installed(self.settings.model):
+            self._request_load()
+            self._pump()
 
     def _download_progress(self, model, done, total):
         if model == catalog.SPEAKER_MODEL.key:
             self._speaker_download_progress(done, total)
             return
+        if not self.download_progressed:
+            self.download_progressed = True
+            if self.download_stop_wanted:
+                self.worker.cancel.set()
         fraction = done / total if total else 0.0
         status = f"{done / 1024 ** 2:.0f} из {total / 1024 ** 2:.0f} МБ"
         elapsed = self.clock() - (self.download_started or self.clock())
         if 0.02 < fraction < 1 and elapsed > 3:
             # Resumed bytes count as done from the start, so the first seconds are skipped.
             status += ", осталось " + about_text(elapsed / fraction * (1 - fraction))
-        self._emit("download", {"phase": "progress", "model": model, "fraction": fraction, "status": status})
+        self._emit("download", {"phase": "progress", "model": model, "title": catalog.model_label(model), "fraction": fraction, "status": status})
 
     def _download_done(self, model, folder):
         if model == catalog.SPEAKER_MODEL.key:
@@ -1988,12 +2016,13 @@ class Controller:
             if fast:
                 self._whisper_cpu_back()
             else:
-                self._set_engine("missing", f"{model} - не скачана")
+                self._set_engine("missing", f"{catalog.model_label(model)} - не скачана")
             self._emit("download", {"phase": "cancelled", "model": model,
                                     "text": "Скачивание остановлено. В следующий раз оно продолжится с того же места."})
             self._emit_files()
+            self._after_download_ended(model)
             return
-        self._emit("download", {"phase": "done", "model": model, "text": f"Модель {model} скачана"})
+        self._emit("download", {"phase": "done", "model": model, "text": f"Модель {catalog.model_label(model)} скачана"})
         self._emit("options", self._options())
         self._request_load()
         self._pump()

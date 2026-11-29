@@ -1,7 +1,8 @@
 # GigaAM Transcriber
 
 Offline transcription of Russian speech from audio and video files, with the
-[GigaAM v3](https://github.com/salute-developers/GigaAM) models. An app for
+[GigaAM v4](https://github.com/salute-developers/GigaAM) models (Russian and
+English; the GigaAM v3 models can be downloaded too). An app for
 Windows and Linux (window and command line) and Linux Docker images.
 [Whisper](https://github.com/openai/whisper) large-v3-turbo can be downloaded as a
 second model for other languages and for English terms inside Russian speech.
@@ -43,7 +44,8 @@ is: when new lines arrive below, a **Новый текст** button takes you th
 text keeps following the new lines while you stay at its end (scroll up and it stops).
 **Отмена** stops the running
 file and keeps the finished part. Each file names the model that recognised it
-in the line under its name (the list line says RNNT, CTC or Whisper), also after the
+in the line under its name (the list line says GigaAM v4 RNNT, GigaAM v3 RNNT, Whisper
+and so on), also after the
 settings choose another. The model loads in the background as soon as
 the window opens and stays loaded between files. Closing the window while a file
 runs asks first; the part recognised so far is saved.
@@ -67,7 +69,8 @@ Results are saved beside the source file:
 
 TXT and timestamped TXT are on by default; **Файлы** above the text opens the saved
 ones and writes the other formats from the text already recognised. **Настройки** (bottom left)
-chooses the formats, the model (RNNT by default, CTC, or Whisper), the device (Авто,
+chooses the formats, the model (GigaAM v4 RNNT by default; GigaAM v4 CTC, GigaAM v3 RNNT
+and CTC, or Whisper), the device (Авто,
 Видеокарта, Процессор) and CPU threads; changes count from the next file.
 Choosing Whisper the first time asks to download it (547 MB); with Whisper the
 settings also show **Язык речи**: automatic detection or a chosen language, and
@@ -95,11 +98,11 @@ the middle of a sentence joins the paragraph before it (also in the saved txt, m
 text). **Таймкоды** shows each paragraph's time in a column on the left; a click on a time plays from there, Alt+click
 from a word. Select words to get **▶ Слушать** (only those words), **▶ Отсюда** (from
 there on),
-**Распознать заново** (that part read again by RNNT, CTC and Whisper, shown side by
+**Распознать заново** (that part read again by every downloaded model, shown side by
 side; **Термины** gives Whisper names and terms as a hint) and **Исправить...** (type
 the text by hand); the saved files are written again at once. After a file is
 recognised on the GPU, each line with doubtful words is also read by another model
-(Whisper checks GigaAM, RNNT checks Whisper): where it heard something else, the
+(Whisper checks GigaAM, GigaAM v4 RNNT checks Whisper): where it heard something else, the
 underline turns blue and a click shows the offer with **Взять** and **Оставить как
 есть**. **Настройки** -> **Варианты для сомнительных слов** chooses when to look
 (after GPU files, always, or only with **...** -> **Найти варианты**); **Отменить** in
@@ -128,7 +131,8 @@ The command line uses the same models and settings file:
 ```powershell
 gigaam-cli.exe recording.mp3
 gigaam-cli.exe *.mp4 --formats txt,srt --out-dir C:\Transcripts
-gigaam-cli.exe lecture.m4a --model CTC --device cpu --threads 8
+gigaam-cli.exe --download RNNT                 # GigaAM v3 RNNT, then --model RNNT
+gigaam-cli.exe lecture.m4a --model v4-CTC --device cpu --threads 8
 gigaam-cli.exe --download Whisper
 gigaam-cli.exe interview.mp3 --model Whisper --language en
 gigaam-cli.exe meeting.m4a --speakers          # or --speakers 3 when the number is known
@@ -143,7 +147,9 @@ the command line. [`gigaam-config.example.json`](gigaam-config.example.json)
 lists the keys; `language` (`"auto"` or a code such as `"en"`) is used only by
 Whisper, and `whisper_cpu` (`"whisper.cpp"` or `"faster-whisper"`, the window's **Whisper на
 процессоре**) chooses what reads Whisper on the processor, for the command line too. Files saved by v0.1 still load (`"CUDA"` now means GPU; the v0.1 multilingual
-models are gone, and settings that chose one get RNNT).
+models are gone, and settings that chose one get the default model). Files saved before
+GigaAM v4 (settings version 2) that chose GigaAM v3 RNNT or CTC load with GigaAM v4 RNNT:
+v3 is no longer inside the app; choose it again after downloading it.
 Speech search and chunking settings are in this file and in command-line flags such as
 `--vad-threshold`; the window's **Дополнительно** shows `vad_min_silence_ms`, `vad_threshold`
 and `max_duration` (which also sets `vad_max_speech_s`, at most 25 s), and **Сбросить
@@ -175,7 +181,11 @@ step after an emitted token; this turned a 13 s decoder into a 1 s one.
 Tokens keep their 40 ms frame positions, which gives word timestamps.
 
 The text is identical to v0.1 (PyTorch): on a 7.5-minute test file all 932
-words and all 26 chunk boundaries match, on DirectML and on the CPU.
+words and all 26 chunk boundaries match, on DirectML and on the CPU. GigaAM v4 on
+ONNX Runtime reads the same words as upstream PyTorch on four recordings (842 pieces,
+about 27,700 words), on DirectML and on the CPU, and is a little faster than v3
+([BENCHMARK.md](BENCHMARK.md)). Its word confidence is put on v3's scale, so the same
+doubt thresholds underline about as many words.
 
 **Whisper** runs on [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.5
 through ctypes, on any Vulkan GPU (NVIDIA, AMD, Intel) or the CPU. It gets the same
@@ -217,12 +227,12 @@ checkpoints into ONNX; they need a separate environment with PyTorch
 `gigaam` package kept in [`gigaam/`](gigaam):
 
 ```powershell
-python tools/export_models.py v3_e2e_rnnt v3_e2e_ctc --out models
+python tools/export_models.py v4_rnnt v4_ctc v3_e2e_rnnt v3_e2e_ctc --out models
 python tools/make_silero_scan.py --out models/silero_vad_scan.onnx
 ```
 
 Each export checks ONNX Runtime against PyTorch and writes `model.json` with
-SHA-256 checksums. The v3 weights are stored as float16, which is lossless for
+SHA-256 checksums. The weights are stored as float16, which is lossless for
 these checkpoints. Weights above 1.8 GiB go into `encoder.data1`, `encoder.data2`,
 ... beside `encoder.onnx`, because a protobuf file and a GitHub release asset are
 limited to 2 GB.
@@ -232,12 +242,13 @@ limited to 2 GB.
 file checked against the size and SHA-256 in
 [`gigaam_app/catalog.py`](gigaam_app/catalog.py), with resume after an
 interruption (`gigaam-cli --list-models`, `--download MODEL`; the window asks
-first). Whisper large-v3-turbo (q5_0) is the first: its file comes from the
+first). Whisper large-v3-turbo (q5_0) comes from the
 `models-1` release of this repository, and from the whisper.cpp project's
 Hugging Face files when the release cannot deliver it; the app writes its
-`model.json` itself. To publish a GigaAM-type model, export it, run
-`python tools/stage_model_assets.py assets export/<folder>`, upload `assets/*`
-to the `models-1` release and paste the printed lines into the catalog.
+`model.json` itself. GigaAM v4 CTC and the GigaAM v3 models are on the `models-2`
+release (only GigaAM v4 RNNT is inside the app). To publish a GigaAM-type model,
+export it, run `python tools/stage_model_assets.py --link assets export/<folder>`,
+upload `assets/*` to a models release and paste the printed lines into the catalog.
 
 **Tests.** `python -m pytest tests` runs the unit tests (VAD against the
 silero-vad reference, decoders against a textbook RNNT decoder, outputs,

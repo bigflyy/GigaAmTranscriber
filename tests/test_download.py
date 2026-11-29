@@ -277,7 +277,7 @@ def test_model_json_is_written_for_a_model_type(server, mirror, tmp_path):
 
 def test_bundled_models_cannot_be_downloaded(tmp_path):
     with pytest.raises(ValueError):
-        download.install(catalog.find("RNNT"), tmp_path)
+        download.install(catalog.find("v4-RNNT"), tmp_path)
 
 
 # ---------------------------------------------------------------- catalog and CLI
@@ -325,9 +325,9 @@ def test_installed_folder_looks_in_both_places(tmp_path, monkeypatch):
     (tmp_path / "downloads" / "fake_model" / "model.json").write_text("{}")
     assert catalog.installed_folder(info) == tmp_path / "downloads" / "fake_model"
     # A bundled model is never taken from the downloads folder.
-    (tmp_path / "downloads" / "v3_e2e_rnnt").mkdir()
-    (tmp_path / "downloads" / "v3_e2e_rnnt" / "model.json").write_text("{}")
-    assert catalog.installed_folder(catalog.find("RNNT")) is None
+    (tmp_path / "downloads" / "v4_rnnt").mkdir()
+    (tmp_path / "downloads" / "v4_rnnt" / "model.json").write_text("{}")
+    assert catalog.installed_folder(catalog.find("v4-RNNT")) is None
 
 
 def test_cli_download_and_list(server, tmp_path, monkeypatch, capsys):

@@ -13,8 +13,16 @@ For the Windows app with a window, use the
 On Windows, use Docker Desktop with Linux containers. CUDA needs an NVIDIA GPU
 and a GPU-enabled Docker setup (WSL2 on Windows).
 
-Since v0.2.0 the RNNT and CTC models are inside the image, so there is no
-separate model download step and no model volume. Transcription works offline.
+The GigaAM v4 RNNT and CTC models are inside the image (GigaAM v3 until v0.8),
+so there is no separate model download step and no model volume. Transcription
+works offline. The GigaAM v3 models (`--model RNNT`, `--model CTC`) are not in the
+image. A container started with `--rm` forgets what it downloads, so download them
+once, with the network on, into the mounted folder, and point later runs there:
+
+```powershell
+docker run --rm -e GIGAAM_DOWNLOADS=/data/gigaam-models -v "C:\Audio:/data" ghcr.io/bigflyy/gigaamtranscriber:cpu --download RNNT
+docker run --rm --network none -e GIGAAM_DOWNLOADS=/data/gigaam-models -v "C:\Audio:/data" ghcr.io/bigflyy/gigaamtranscriber:cpu recording.mp3 --model RNNT
+```
 
 ## Transcribe with the CPU
 
@@ -46,7 +54,7 @@ Both commands save `recording-transcript.txt` and
 `recording-transcript-timestamps.txt` in the audio folder. Common options:
 
 ```powershell
-... recording.mp3 --model CTC                 # CTC instead of RNNT
+... recording.mp3 --model v4-CTC              # GigaAM v4 CTC instead of v4 RNNT
 ... recording.mp3 --formats txt,srt,json      # also subtitles and word times
 ... "*.mp3" --out-dir out                     # every MP3 in the folder, results in out/
 ... recording.mp3 --threads 8                 # CPU threads (default: half the logical CPUs, at most 8)
@@ -59,7 +67,7 @@ and add `--config gigaam-config.json`.
 
 Changes from v0.1: the images no longer need the model volume, `--device cuda`
 is now `--device gpu`, `--cpu-threads` is now `--threads`, and `--model` takes
-`RNNT` or `CTC`.
+`v4-RNNT` (the default) or `v4-CTC`, and `RNNT` or `CTC` for GigaAM v3.
 
 ## Publish a new version
 

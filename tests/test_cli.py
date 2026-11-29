@@ -83,7 +83,7 @@ def test_whisper_cpu_setting_leaves_gigaam_alone(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.catalog, "installed_folder", lambda info: tmp_path)
     FakeTranscriber.made.clear()
     settings = tmp_path / "gigaam-config.json"
-    settings.write_text('{"model": "RNNT", "whisper_cpu": "faster-whisper"}', encoding="utf-8")
+    settings.write_text('{"version": 3, "model": "RNNT", "whisper_cpu": "faster-whisper"}', encoding="utf-8")
     audio = tmp_path / "a.wav"
     audio.write_bytes(b"")
     with pytest.raises(SystemExit):

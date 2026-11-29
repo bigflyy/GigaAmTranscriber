@@ -11,7 +11,7 @@ from gigaam_app.vad import VadOptions
 def test_missing_file_gives_defaults(tmp_path):
     settings = config.load(tmp_path / "none.json")
     assert settings == config.Settings()
-    assert settings.model == "RNNT" and settings.device == "Auto" and settings.outputs == ["txt", "timestamps"]
+    assert settings.model == "v4-RNNT" and settings.device == "Auto" and settings.outputs == ["txt", "timestamps"]
 
 
 def test_v01_file_loads(tmp_path):
@@ -24,7 +24,8 @@ def test_v01_file_loads(tmp_path):
             "vad_window_samples": 512, "some_future_key": "ignored"}
     path.write_text(json.dumps(data), encoding="utf-8-sig")
     settings = config.load(path)
-    assert settings.model == "CTC" and settings.device == "GPU" and settings.engine_device == "gpu"
+    # v0.1 had only GigaAM v3; its choice moves to v4 RNNT (settings version 3, plan 09).
+    assert settings.model == "v4-RNNT" and settings.device == "GPU" and settings.engine_device == "gpu"
     assert settings.cpu_threads == 4 and settings.include_timestamps is True
     assert settings.vad == VadOptions(vad_threshold=0.4, vad_max_speech_s=20.0, vad_min_silence_ms=1500,
                                       vad_speech_pad_ms=200, max_duration=22.0)
@@ -37,20 +38,35 @@ def test_round_trip(tmp_path):
     config.save(original, path)
     assert config.load(path) == original
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["version"] == 2 and data["vad_threshold"] == 0.6 and "vad" not in data
+    assert data["version"] == 3 and data["vad_threshold"] == 0.6 and "vad" not in data
     assert [item.name for item in tmp_path.iterdir()] == ["gigaam-config.json"]  # no temporary left
 
 
 def test_example_config_in_repository_is_valid():
     settings = config.load(config.app_dir() / "gigaam-config.example.json")
-    assert settings.model in ("RNNT", "CTC")
+    assert settings.model == "v4-RNNT"
 
 
 @pytest.mark.parametrize("old", ["Multilingual CTC (220M)", "Multilingual CTC Large (600M)"])
 def test_dropped_multilingual_models_load_as_rnnt(old):
     # v0.1 offered these; a settings file that chose one still opens.
     settings = config.parse({"version": 1, "model": old})
-    assert settings.model == "RNNT" and json.loads(settings.to_json())["model"] == "RNNT"
+    assert settings.model == "v4-RNNT" and json.loads(settings.to_json())["model"] == "v4-RNNT"
+
+
+@pytest.mark.parametrize("version", [None, 1, 2])
+@pytest.mark.parametrize("old", ["RNNT", "CTC"])
+def test_gigaam_v3_choice_of_older_files_moves_to_v4(version, old):
+    # Before settings version 3 "RNNT" and "CTC" were the only GigaAM models (v3), which
+    # the app no longer bundles; such a file loads with v4 RNNT and no download is asked.
+    data = {"model": old} if version is None else {"version": version, "model": old}
+    assert config.parse(data).model == "v4-RNNT"
+
+
+@pytest.mark.parametrize("model", ["RNNT", "CTC", "v4-RNNT", "v4-CTC", "Whisper"])
+def test_version_3_files_keep_the_chosen_model(model):
+    settings = config.parse({"version": 3, "model": model})
+    assert settings.model == model and config.parse(json.loads(settings.to_json())).model == model
 
 
 def test_whisper_and_its_language_load():
@@ -91,7 +107,7 @@ def test_vad_ints_stay_ints():
 
 @pytest.mark.parametrize("data, message", [
     ([], "JSON object"),
-    ({"version": 3}, "version"),
+    ({"version": 4}, "version"),
     ({"model": "Parakeet"}, "model"),
     ({"language": "English"}, "language"),
     ({"language": ""}, "language"),

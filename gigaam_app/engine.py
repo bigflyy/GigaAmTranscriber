@@ -30,7 +30,9 @@ from .whisper_model import WhisperModel, is_whisper_folder
 # Model key -> exported model folder, for every model in the catalog.
 MODELS = {info.key: info.folder for info in catalog.CATALOG}
 BUNDLED_MODELS = {info.key: info.folder for info in catalog.CATALOG if info.bundled}
-DEFAULT_MODEL = "RNNT"
+# GigaAM v4 RNNT since plan 09 (owner 2026-11-28); "RNNT" and "CTC" stay the v3 models,
+# so saved transcripts keep naming the model that read them.
+DEFAULT_MODEL = "v4-RNNT"
 
 # GPU batches: at most this many chunks and this much padded audio per encoder call.
 GPU_BATCH_CHUNKS = 8

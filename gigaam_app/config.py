@@ -2,6 +2,7 @@
 
 Version 1 files from v0.1 still load: "CUDA" becomes "GPU", the old names of
 the dropped multilingual models become RNNT, and retired keys are ignored. Segmentation settings keep their v0.1 names.
+Files before version 3 (and files without a version) that chose GigaAM v3 RNNT or CTC load with v4 RNNT.
 """
 
 from dataclasses import asdict, dataclass, field, fields
@@ -37,6 +38,13 @@ SUGGEST_MODES = ("gpu", "always", "off")
 # whisper.cpp, or faster-whisper int8 (a separate download, 1.6-2x faster on the CPU).
 # On a video card Whisper always runs on whisper.cpp (Vulkan).
 WHISPER_CPU_ENGINES = ("whisper.cpp", "faster-whisper")
+# Version 3 (plan 09): GigaAM v4 is the default. "RNNT" and "CTC" still name the v3 models,
+# but in older files they meant "the GigaAM model" (v3 was the only one), and v3 is no longer
+# in the app's folder (owner 2026-11-29: only v4 RNNT is bundled; v3 downloads when picked).
+# So an older file's GigaAM choice moves to v4 RNNT once, with no download asked; CTC too:
+# it was chosen as the faster one, and on a video card v4 RNNT is as fast (BENCHMARK.md).
+SETTINGS_VERSION = 3
+MOVED_TO_V4 = {"RNNT": DEFAULT_MODEL, "CTC": DEFAULT_MODEL}
 
 
 @dataclass
@@ -65,7 +73,7 @@ class Settings:
         return self.device.lower()
 
     def to_json(self):
-        data = {"version": 2, **{k: v for k, v in asdict(self).items() if k != "vad"}}
+        data = {"version": SETTINGS_VERSION, **{k: v for k, v in asdict(self).items() if k != "vad"}}
         data.update(asdict(self.vad))
         return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
@@ -81,7 +89,7 @@ def parse(data):
     if not isinstance(data, dict):
         raise ValueError("Settings must be a JSON object.")
     version = data.get("version", 2)
-    if version not in (1, 2):
+    if version not in (1, 2, SETTINGS_VERSION):
         raise ValueError(f"Unsupported settings version: {version}")
     settings = Settings()
     vad_names = {f.name: f.type for f in fields(VadOptions)}
@@ -90,6 +98,8 @@ def parse(data):
             continue
         if key == "model":
             value = ALIASES.get(value, value) if isinstance(value, str) else value
+            if version < SETTINGS_VERSION and isinstance(value, str):
+                value = MOVED_TO_V4.get(value, value)
             if value not in MODELS:
                 raise ValueError(f"model: expected one of {', '.join(MODELS)}")
             settings.model = value

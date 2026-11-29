@@ -1,7 +1,7 @@
 GigaAM Transcriber {version} for Linux
 ======================================
 
-Расшифровка русской речи из аудио- и видеофайлов моделями GigaAM v3.
+Расшифровка русской речи из аудио- и видеофайлов моделями GigaAM v4.
 Работает без интернета. Установка не нужна: распакуйте папку целиком.
 
     tar -xzf GigaAmTranscriber-v{version}-linux-x64.tar.gz
@@ -26,7 +26,8 @@ GigaAmTranscriber - окно программы. Нажмите "+ Добави�
 gigaam-cli - командная строка, например:
     ./gigaam-cli запись.mp3
     ./gigaam-cli *.mp4 --formats txt,srt --out-dir ~/Тексты
-    ./gigaam-cli лекция.m4a --model CTC
+    ./gigaam-cli лекция.m4a
+    ./gigaam-cli --download RNNT    (скачать GigaAM v3 RNNT, затем --model RNNT)
 Полный список параметров: ./gigaam-cli --help
 
 Распознавание идёт на процессоре (видеокарты NVIDIA в Linux-версии пока нет;
@@ -35,7 +36,7 @@ gigaam-cli - командная строка, например:
 Содержимое папки
 ----------------
 _internal/                   библиотеки программы (Python, ONNX Runtime, PyGObject)
-models/                      модели RNNT и CTC и модель поиска речи Silero VAD
+models/                      модель GigaAM v4 RNNT и модель поиска речи Silero VAD
 gigaam-config.example.json   пример настроек; переименуйте в gigaam-config.json,
                              чтобы изменить параметры поиска речи
 licenses/                    лицензии всех компонентов
@@ -45,7 +46,7 @@ THIRD_PARTY_NOTICES.md       список компонентов и ссылки
 
 English
 -------
-Offline Russian speech recognition with GigaAM v3, on the CPU. Needs glibc 2.39+,
+Offline Russian speech recognition with GigaAM v4, on the CPU. Needs glibc 2.39+,
 FFmpeg and, for the window, WebKitGTK 4.1 (Ubuntu/Debian: sudo apt install ffmpeg
 gir1.2-webkit2-4.1). Run ./GigaAmTranscriber for the window or ./gigaam-cli for the
 command line (./gigaam-cli --help). Licences of all bundled components are in licenses/.

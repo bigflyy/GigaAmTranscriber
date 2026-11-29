@@ -48,7 +48,8 @@ from gigaam_app import __version__  # noqa: E402
 from gigaam_app.paths import downloads_dir  # noqa: E402
 
 APP_NAME = "GigaAmTranscriber"
-BUNDLED_MODELS = ("v3_e2e_rnnt", "v3_e2e_ctc")
+# Only GigaAM v4 RNNT, the default (owner 2026-11-29); the other GigaAM models download when picked.
+BUNDLED_MODELS = ("v4_rnnt",)
 VAD_MODEL = "silero_vad_scan.onnx"
 # The FFmpeg source archive in third_party/ matches exactly this build.
 FFMPEG_BUILD = "8.0.1-full_build-www.gyan.dev"

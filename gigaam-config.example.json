@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "model": "RNNT",
+  "version": 3,
+  "model": "v4-RNNT",
   "language": "auto",
   "whisper_cpu": "whisper.cpp",
   "device": "Auto",

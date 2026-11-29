@@ -1138,6 +1138,13 @@ function reopenCard(position) {
   if (span && offersAt(span).length) openCard(span);
 }
 
+// The window's name of a model key ("v4-RNNT" -> "GigaAM v4 RNNT"), from the options the
+// controller sent; a key it does not list stays as it is.
+function modelTitle(key) {
+  const model = (state.options.models || []).find((item) => item.key === key);
+  return model ? model.title : key;
+}
+
 function openCard(span) {
   const offers = offersAt(span);
   if (!offers.length) return;
@@ -1150,7 +1157,7 @@ function openCard(span) {
   for (const found of offers) {
     const item = el('li', 'sg-item');
     const body = el('div', 'sg-body');
-    body.appendChild(el('div', 'sg-model', found.offer.models.join(' + ')));
+    body.appendChild(el('div', 'sg-model', found.offer.models.map(modelTitle).join(' + ')));
     const text = el('div', 'sg-text');
     text.appendChild(el('span', 'sg-now', coveredSpans(found).map((word) => word.textContent).join(' ')));
     text.appendChild(document.createTextNode(' \u2192 '));
@@ -1589,7 +1596,7 @@ function renderEngine() {
   const download = state.download;
   if (download !== null && download.hidden) {
     // A hidden download: its progress here, and a click shows the dialog again.
-    $('engine-text').textContent = `Скачивание модели ${download.model}: ${Math.round(download.fraction * 100)}%`;
+    $('engine-text').textContent = `Скачивание модели ${download.title || download.model}: ${Math.round(download.fraction * 100)}%`;
     box.title = 'Показать скачивание';
     box.classList.add('clickable');
   }
@@ -1608,6 +1615,11 @@ function renderSettings() {
     input.value = model.key;
     input.checked = settings.model === model.key;
     input.addEventListener('change', () => changeSetting({ model: model.key }));
+    // A click on the model already chosen but not downloaded (its download was declined)
+    // asks the download question again; a checked radio sends no 'change'.
+    input.addEventListener('click', () => {
+      if (state.settings.model === model.key && !model.installed) changeSetting({ model: model.key });
+    });
     const body = el('div');
     body.appendChild(el('div', 'choice-title', model.title));
     body.appendChild(el('div', 'choice-note', model.note));
@@ -1766,7 +1778,7 @@ function onDownload(data) {
   const dialog = $('download');
   if (data.phase === 'ask') {
     state.download = null;
-    $('download-title').textContent = `Скачать модель ${data.model}`;
+    $('download-title').textContent = `Скачать модель ${data.title || data.model}`;
     $('download-text').textContent = data.text;
     $('download-folder').textContent = data.folder;
     $('download-progress').hidden = true;
@@ -1778,7 +1790,7 @@ function onDownload(data) {
   }
   if (data.phase === 'progress') {
     const hidden = state.download !== null && state.download.hidden;
-    state.download = { model: data.model, fraction: data.fraction, hidden };
+    state.download = { model: data.model, title: data.title, fraction: data.fraction, hidden };
     $('download-progress').hidden = false;
     $('download-yes').hidden = $('download-no').hidden = true;
     $('download-stop').hidden = $('download-hide').hidden = false;

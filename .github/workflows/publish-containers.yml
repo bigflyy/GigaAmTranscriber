@@ -32,14 +32,14 @@ jobs:
           docker build --build-arg "ORT_VARIANT=$EDITION" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.description=GigaAM Transcriber $EDITION command-line image on ONNX Runtime; RNNT and CTC models included" \
+            --label "org.opencontainers.image.description=GigaAM Transcriber $EDITION command-line image on ONNX Runtime; GigaAM v4 RNNT and CTC included" \
             -t "$image:$VERSION-$EDITION" -t "$image:$EDITION" .
           docker run --rm --network none "$image:$VERSION-$EDITION" --version
           # Offline transcription of a short silent file, on the CPU (runners have no GPU).
           docker run --rm --network none --entrypoint sh "$image:$VERSION-$EDITION" -c \
             "ffmpeg -v error -f lavfi -i anullsrc=r=16000:cl=mono -t 2 /tmp/silence.wav \
-             && python -m gigaam_app.cli /tmp/silence.wav --device cpu --model RNNT \
-             && python -m gigaam_app.cli /tmp/silence.wav --device cpu --model CTC"
+             && python -m gigaam_app.cli /tmp/silence.wav --device cpu --model v4-RNNT \
+             && python -m gigaam_app.cli /tmp/silence.wav --device cpu --model v4-CTC"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$image:$VERSION-$EDITION"
           docker push "$image:$EDITION"

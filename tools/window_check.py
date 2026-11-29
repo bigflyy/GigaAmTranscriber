@@ -909,7 +909,7 @@ def scenario(window, control, long_audio, short_audio, shoot, whisper=False, fas
         check("running status", js("$('file-status').textContent").startswith(("Распознаю", "Поиск")),
               js("$('file-status').textContent"))
         model_line = js("$('file-model').hidden ? '' : $('file-model').textContent")
-        check("running file names its model", model_line.endswith("GigaAM v3 RNNT"), model_line)
+        check("running file names its model", model_line.endswith("GigaAM v4 RNNT"), model_line)
         shoot("02-running")
 
         # E1: a file without sound (a txt) is not added; a toast names it.

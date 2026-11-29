@@ -1,7 +1,7 @@
 GigaAM Transcriber {version}
 ============================
 
-Расшифровка русской речи из аудио- и видеофайлов моделями GigaAM v3.
+Расшифровка русской речи из аудио- и видеофайлов моделями GigaAM v4.
 Работает без интернета. Установка не нужна: распакуйте папку целиком.
 
 Запуск
@@ -17,7 +17,8 @@ GigaAmTranscriber.exe - окно программы. Нажмите "+ Доба�
 gigaam-cli.exe - командная строка, например:
     gigaam-cli.exe запись.mp3
     gigaam-cli.exe *.mp4 --formats txt,srt --out-dir C:\Тексты
-    gigaam-cli.exe лекция.m4a --model CTC --device cpu
+    gigaam-cli.exe лекция.m4a --device cpu
+    gigaam-cli.exe --download RNNT    (скачать GigaAM v3 RNNT, затем --model RNNT)
 Полный список параметров: gigaam-cli.exe --help
 
 Видеокарта
@@ -28,7 +29,7 @@ gigaam-cli.exe - командная строка, например:
 Содержимое папки
 ----------------
 _internal\                   библиотеки программы
-models\                      модели RNNT и CTC и модель поиска речи Silero VAD
+models\                      модель GigaAM v4 RNNT и модель поиска речи Silero VAD
 ffmpeg.exe                   чтение аудио и видео (FFmpeg, лицензия GPLv3)
 gigaam-config.example.json   пример настроек; переименуйте в gigaam-config.json,
                              чтобы изменить параметры поиска речи
@@ -39,7 +40,7 @@ THIRD_PARTY_NOTICES.md       список компонентов и ссылки
 
 English
 -------
-Offline Russian speech recognition with GigaAM v3. Run GigaAmTranscriber.exe for
+Offline Russian speech recognition with GigaAM v4. Run GigaAmTranscriber.exe for
 the window or gigaam-cli.exe for the command line (gigaam-cli.exe --help).
 "Auto" uses any DirectX 12 GPU through DirectML and falls back to the CPU.
 Licences of all bundled components are in the licenses folder.

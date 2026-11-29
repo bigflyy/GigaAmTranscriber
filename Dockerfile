@@ -1,6 +1,6 @@
 # GigaAM Transcriber command-line image on ONNX Runtime. No PyTorch in the final image.
 #
-# Stage 1 downloads the GigaAM v3 checkpoints and the Silero VAD model and exports
+# Stage 1 downloads the GigaAM v4 checkpoints (RNNT and CTC; v3 downloads with --download) and the Silero VAD model and exports
 # them to ONNX with the repository's own tools (CPU PyTorch, build time only).
 # Stage 2 holds just Python, numpy, ONNX Runtime, ffmpeg, the app and the models,
 # so the image works offline.
@@ -17,7 +17,7 @@ RUN grep -v -E '^(torch|torchaudio)' /tmp/requirements-export.txt > /tmp/export.
     && pip install -r /tmp/export.txt
 COPY gigaam /src/gigaam
 COPY tools/export_models.py tools/make_silero_scan.py /src/tools/
-RUN python tools/export_models.py v3_e2e_rnnt v3_e2e_ctc --out /models \
+RUN python tools/export_models.py v4_rnnt v4_ctc --out /models \
     && python tools/make_silero_scan.py --out /models/silero_vad_scan.onnx \
     && rm -rf /root/.cache
 

@@ -21,6 +21,8 @@ from pathlib import Path
 from .paths import downloads_dir, models_dir
 
 DOWNLOAD_BASE_URL = "https://github.com/bigflyy/GigaAmTranscriber/releases/download/models-1"
+# GigaAM v4 CTC and the v3 models (bundled until plan 09) are on a second models release.
+MODELS_2_URL = "https://github.com/bigflyy/GigaAmTranscriber/releases/download/models-2"
 # The whisper.cpp project's model files, pinned to one commit so the address never
 # points at changed bytes (the SHA-256 check would refuse them anyway).
 WHISPER_CPP_HF = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1"
@@ -44,6 +46,7 @@ class ModelInfo:
     base_url: str = DOWNLOAD_BASE_URL
     title: str = ""   # full name for saved files (the Markdown info line); empty means the key
     model_type: str = ""  # set when the app writes model.json itself (see manifest())
+    label: str = ""   # name in the window and its messages; empty means the key
 
     @property
     def bundled(self):
@@ -73,10 +76,41 @@ def manifest(info):
     }
 
 
+# Exported GigaAM folders on the models-2 release, as tools/stage_model_assets.py printed them.
+# v3 is the 2026-11-29 re-export with the updated gigaam package (owner's choice): on a
+# video card it reads every piece as the processor does; the files bundled up to v0.8 let
+# the padding of a GPU batch change 1-10 % of the pieces (plan 09 C1).
+V4_CTC_FILES = (
+    RemoteFile("model.json", 505, "ca5b493ff26b3b6ac36692984716d9c5c4d7fab4cf71f8a4778bc680db05f2b6"),
+    RemoteFile("encoder.onnx", 488346227, "26245fb36f3b047f5a6b0dff28ff8fcf6c716a7ebcc572f8728e1abf7f30c352"),
+    RemoteFile("vocab.json", 797, "d9d47d2ee54e161c3d486bc2eca9d4d228ae917d74fd06afa7ba3159bf287805"),
+)
+V3_RNNT_FILES = (
+    RemoteFile("model.json", 641, "2e648b96714fbf1dd5a386b1d032db1442b4fd974b9ede70933ff77c6662d76d"),
+    RemoteFile("encoder.onnx", 444797704, "f7fe45f68be1ac72ec12bbdd5d99b4c0ce04515b84438c07c585ec795d529927"),
+    RemoteFile("vocab.json", 12406, "260c932355adc98a7440d49887f72a2fca42256971ad07a4e91265e93859ff69"),
+    RemoteFile("head.npz", 7307660, "6c9c5c0631be839a71ef07926ca2b7a90f14254d5db58cf30319267e1ea637a8"),
+)
+V3_CTC_FILES = (
+    RemoteFile("model.json", 479, "894087d98d6f2edc127266dcd84c5eb7d881e684ae7a51dfb021c9bde0f245f6"),
+    RemoteFile("encoder.onnx", 445589034, "7af41b8ae85bbdaacab5458e8090f66cd1c8413d5aa15d5861e3a086627225c0"),
+    RemoteFile("vocab.json", 1852, "9c97685c7510b3f1601362b9521989cf559af0121c85de3c7ab57f5b4c967c4c"),
+)
+
 CATALOG = (
-    ModelInfo("RNNT", "v3_e2e_rnnt", "Russian, punctuation and capitals (default)", title="GigaAM v3 RNNT"),
-    ModelInfo("CTC", "v3_e2e_ctc", "Russian, punctuation and capitals, a little faster than RNNT",
-              title="GigaAM v3 CTC"),
+    # GigaAM v4 (plan 09, 2026-11-27, MIT): the default since the owner's marks (v4 right in 88
+    # of 160 places, v3 in 29). Only v4 RNNT is in the app's folder (owner 2026-11-29); the
+    # others download from the models-2 release when picked. "RNNT" and "CTC" keep naming v3,
+    # as they did in every transcript and settings file saved before v4.
+    ModelInfo("v4-RNNT", "v4_rnnt", "GigaAM v4: Russian and English, punctuation and capitals (default)",
+              title="GigaAM v4 RNNT", label="GigaAM v4 RNNT"),
+    ModelInfo("v4-CTC", "v4_ctc", "GigaAM v4 CTC: Russian and English, punctuation and capitals",
+              files=V4_CTC_FILES, base_url=MODELS_2_URL, title="GigaAM v4 CTC", label="GigaAM v4 CTC"),
+    ModelInfo("RNNT", "v3_e2e_rnnt",
+              "GigaAM v3: Russian, punctuation and capitals; writes English abbreviations in Latin letters",
+              files=V3_RNNT_FILES, base_url=MODELS_2_URL, title="GigaAM v3 RNNT", label="GigaAM v3 RNNT"),
+    ModelInfo("CTC", "v3_e2e_ctc", "GigaAM v3 CTC: Russian, punctuation and capitals",
+              files=V3_CTC_FILES, base_url=MODELS_2_URL, title="GigaAM v3 CTC", label="GigaAM v3 CTC"),
     # Whisper large-v3-turbo, q5_0 (plan 04): 99 languages, writes English terms in
     # Latin letters; about 2.5x slower than GigaAM on a GPU (HANDOFF.md, session 10).
     ModelInfo("Whisper", "whisper_large_v3_turbo_q5_0",
@@ -133,6 +167,13 @@ def model_title(key):
     """Full model name for a settings key ("RNNT" -> "GigaAM v3 RNNT"); unknown keys stay as they are."""
     info = BY_KEY.get(key)
     return (info.title or info.key) if info else key
+
+
+def model_label(key):
+    """Name of a model in the window ("v4-RNNT" -> "GigaAM v4 RNNT", "Whisper" stays "Whisper");
+    the keys alone would not say which GigaAM version is meant. Unknown keys stay as they are."""
+    info = BY_KEY.get(key)
+    return (info.label or info.key) if info else key
 
 
 # The device of a transcript that faster-whisper read (FasterWhisperModel.device_label).

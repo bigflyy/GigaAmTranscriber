@@ -66,8 +66,10 @@ def media(tmp_path):
 
 @pytest.fixture
 def app(tmp_path, monkeypatch):
-    """A ready controller whose bundled models count as installed."""
-    monkeypatch.setattr(catalog, "installed_folder", lambda info: tmp_path if info.bundled else None)
+    """A ready controller whose GigaAM models (v4 and v3) count as installed, as the bundled
+    v3 RNNT and CTC did before plan 09; Whisper, faster-whisper and the speakers do not."""
+    monkeypatch.setattr(catalog, "installed_folder",
+                        lambda info: tmp_path if info.bundled or not info.model_type else None)
     sent = []
     worker = FakeWorker()
     desktop = FakeDesktop()
@@ -124,9 +126,13 @@ def test_texts():
 
 def test_ready_loads_the_model_and_returns_a_snapshot(app):
     assert app.snapshot["files"] == []
-    assert app.snapshot["settings"]["model"] == "RNNT"
-    assert [m["key"] for m in app.snapshot["options"]["models"]] == ["RNNT", "CTC", "Whisper"]
-    assert app.fake_worker.take() == [("load", ("RNNT", "auto", 0))]
+    assert app.snapshot["settings"]["model"] == "v4-RNNT"
+    models = app.snapshot["options"]["models"]
+    assert [m["key"] for m in models] == ["v4-RNNT", "v4-CTC", "RNNT", "CTC", "Whisper"]
+    # The window names the GigaAM version; a bare "RNNT" would not say which.
+    assert [m["title"] for m in models] == ["GigaAM v4 RNNT", "GigaAM v4 CTC", "GigaAM v3 RNNT",
+                                            "GigaAM v3 CTC", "Whisper"]
+    assert app.fake_worker.take() == [("load", ("v4-RNNT", "auto", 0))]
 
 
 def test_nothing_is_sent_before_the_page_is_ready(tmp_path, monkeypatch, media):
@@ -159,11 +165,13 @@ def test_engine_status_follows_the_worker(app):
     assert app.engine["state"] == "busy"
     app.fake_worker.engine_key = ("RNNT", "auto", 0)
     app.handle(("loaded", "GPU (DirectML)", 1.25, "RNNT"))
-    assert app.engine == {"state": "ready", "text": "RNNT - видеокарта (DirectML)", "detail": "Загружена за 1.2 с"}
+    assert app.engine == {"state": "ready", "text": "GigaAM v3 RNNT - видеокарта (DirectML)",
+                          "detail": "Загружена за 1.2 с"}
     app.handle(("load_failed", "RNNT", "no GPU"))
     app.handle(("error", "no GPU"))
     assert app.engine["state"] == "error"
-    assert last(app.sent, "error") == {"text": "Не удалось загрузить модель RNNT: no GPU", "source": "engine"}
+    assert last(app.sent, "error") == {"text": "Не удалось загрузить модель GigaAM v3 RNNT: no GPU",
+                                       "source": "engine"}
 
 
 # ---------------------------------------------------------------------- queue (B3)
@@ -241,7 +249,7 @@ def test_cancel_keeps_the_text_found_so_far(app, media):
     view = app._file_view(item)
     assert view["state"] == "cancelled"
     assert view["status"] == "Отменено на 0:10 из 1:01, готовые фрагменты сохранены."
-    assert view["detail"] == "1:01 - отменено, RNNT" and view["model"] == "GigaAM v3 RNNT"
+    assert view["detail"] == "1:01 - отменено, GigaAM v3 RNNT" and view["model"] == "GigaAM v3 RNNT"
     assert [o["path"] for o in view["outputs"] if o["path"]] == [str(p) for p in written]
     # The next file starts after a cancel.
     assert app.files[1].state == "running"
@@ -278,7 +286,7 @@ def test_progress_and_time_left(app, media):
     item = app.files[0]
     item.duration = 400.0
     app.handle(("loading", "RNNT"))
-    assert app._file_view(item)["status"] == "Загрузка модели RNNT..."
+    assert app._file_view(item)["status"] == "Загрузка модели GigaAM v3 RNNT..."
     app.handle(("status", "Поиск речи..."))
     app.fake_clock.now += 10
     app.handle(("progress", 0.6, 0.25))
@@ -302,7 +310,7 @@ def test_done_status_and_speed(app, media):
     finish(app, media[0], [segment(0.0, 3.0, "Текст.")])
     view = app._file_view(app.files[0])
     assert view["status"] == "1:01 - речь 0:50 - готово за 4 с, в 15 раз быстрее записи"
-    assert view["detail"] == "1:01 - готово, RNNT"
+    assert view["detail"] == "1:01 - готово, GigaAM v3 RNNT"
     assert view["model"] == "GigaAM v3 RNNT"
 
 
@@ -311,7 +319,7 @@ def test_the_model_is_shown_while_running_and_after(app, media):
     a finished file after the settings choose another."""
     app.add_files([str(media[0]), str(media[1])])
     first, second = app.files
-    assert app._file_view(first)["model"] == "GigaAM v3 RNNT"
+    assert app._file_view(first)["model"] == "GigaAM v4 RNNT"    # the settings' model, the default
     assert app._file_view(second)["model"] == ""          # waiting: not decided yet
     finish(app, media[0], [segment(0.0, 3.0, "Текст.")])
     app.settings.model = "CTC"                             # a later choice does not rename it
@@ -413,7 +421,7 @@ def test_open_output_of_a_deleted_file(app, media):
 def test_settings_apply_to_the_next_file_and_reload_the_model(app, media):
     app.fake_worker.take()
     app.set_settings({"device": "CPU", "cpu_threads": 4, "outputs": ["srt", "txt"]})
-    assert last(app.sent, "settings") == {"model": "RNNT", "language": "auto", "device": "CPU", "cpu_threads": 4,
+    assert last(app.sent, "settings") == {"model": "v4-RNNT", "language": "auto", "device": "CPU", "cpu_threads": 4,
                                           "outputs": ["txt", "srt"], "subtitles_without_punctuation": False,
                                           "include_timestamps": False, "terms": "",
                                           "doubt_marks": True, "doubt_style": "underline",
@@ -421,10 +429,10 @@ def test_settings_apply_to_the_next_file_and_reload_the_model(app, media):
                                           "suggest": "gpu", "whisper_cpu": "whisper.cpp", "speakers": False,
                                           "show_speakers": True,
                                           "vad_min_silence_ms": 2000, "vad_threshold": 0.5, "max_duration": 25.0}
-    assert app.fake_worker.take() == [("load", ("RNNT", "cpu", 4))]
+    assert app.fake_worker.take() == [("load", ("v4-RNNT", "cpu", 4))]
     app.add_files([str(media[0])])
     job = app.fake_worker.take()[0]
-    assert job[2] == ("RNNT", "cpu", 4) and job[4] == ["txt", "srt"]
+    assert job[2] == ("v4-RNNT", "cpu", 4) and job[4] == ["txt", "srt"]
     # While a file runs, a change does not load at once; the next file loads it.
     app.set_settings({"model": "CTC"})
     assert app.fake_worker.take() == []
@@ -507,9 +515,9 @@ def test_settings_are_saved_at_once_and_reset_keeps_the_file_only_speech_keys(ap
     app.set_settings({"vad_threshold": 0.7})  # the window shows this one (plan 07 H2)
     assert app.reset_settings()
     saved = config.load(path)
-    assert (saved.model, saved.include_timestamps, saved.outputs) == ("RNNT", False, ["txt", "timestamps"])
+    assert (saved.model, saved.include_timestamps, saved.outputs) == ("v4-RNNT", False, ["txt", "timestamps"])
     assert saved.vad.vad_speech_pad_ms == 400 and saved.vad.vad_threshold == 0.5
-    assert last(app.sent, "settings")["model"] == "RNNT"
+    assert last(app.sent, "settings")["model"] == "v4-RNNT"
 
 
 def test_speech_search_settings_from_the_window(app, tmp_path):
@@ -593,7 +601,7 @@ def test_queue_waits_for_a_declined_model(app, extra, media):
     assert "Ждёт модель Extra" in app._file_view(app.files[0])["status"]
     assert app.fake_worker.take() == []
     # Choosing a bundled model starts the queue.
-    app.set_settings({"model": "RNNT"})
+    app.set_settings({"model": "v4-RNNT"})
     assert app.files[0].state == "running"
 
 
@@ -601,11 +609,50 @@ def test_a_stopped_download_leaves_the_queue_waiting(app, extra, media):
     app.set_settings({"model": "Extra"})
     app.add_files([str(media[0])])
     app.download()
+    app.handle(("download_progress", "Extra", 0, 4_000_000))  # the worker has started it
     app.cancel_download()
     assert app.fake_worker.cancel.is_set()
     app.handle(("download_done", "Extra", None))
     assert last(app.sent, "download")["phase"] == "cancelled"
     assert app.files[0].state == "waiting" and app.downloading is None
+
+
+def test_a_stop_before_the_download_starts_leaves_the_running_file_alone(app, extra, media):
+    # A download accepted while a file runs waits behind it on the one worker; the cancel
+    # flag is the file's until the download starts, so the stop waits for that.
+    app.add_files([str(media[0])])
+    assert app.files[0].state == "running"
+    app.set_settings({"model": "Extra"})
+    app.download()
+    app.cancel_download()
+    assert not app.fake_worker.cancel.is_set()
+    app.handle(("error", "disk full"))  # an error now is the file's, not the download's
+    assert app.files[0].state == "failed" and app.downloading == "Extra"
+    app.handle(("download_progress", "Extra", 0, 4_000_000))
+    assert app.fake_worker.cancel.is_set()
+
+
+def test_after_a_stopped_download_the_queue_goes_on_with_an_installed_model(app, extra, media):
+    app.set_settings({"model": "Extra"})
+    app.add_files([str(media[0])])
+    app.download()
+    app.fake_worker.take()
+    app.set_settings({"model": "v4-RNNT"})  # chosen while the download runs
+    app.handle(("download_progress", "Extra", 0, 4_000_000))
+    app.cancel_download()
+    app.handle(("download_done", "Extra", None))
+    assert app.files[0].state == "running"
+    assert [job[0] for job in app.fake_worker.take()] == ["load", "transcribe"]
+
+
+def test_back_to_the_loaded_model_clears_the_missing_status(app, extra):
+    app.fake_worker.engine_key = ("v4-RNNT", "auto", 0)
+    app.handle(("loaded", "GPU (DirectML)", 1.0, "v4-RNNT"))
+    app.set_settings({"model": "Extra"})
+    app.decline_download()
+    assert app.engine["state"] == "missing"
+    assert app.reset_settings()
+    assert app.engine["state"] == "ready" and app.engine["text"].startswith("GigaAM v4 RNNT - ")
 
 
 def test_a_failed_download_shows_the_error(app, extra):
@@ -690,15 +737,16 @@ def finished(app, media):
 
 
 def test_reread_sends_the_piece_with_context(app, finished, monkeypatch):
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "CTC", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "CTC", "Whisper"))
     answer = app.reread(finished.id, [0, 3], [0, 4], "  Tools   Calling, LLM ")
     assert answer["current"] == "Tullz Colling,"
-    assert [model["key"] for model in answer["models"]] == ["RNNT", "CTC", "Whisper"]
+    assert [model["key"] for model in answer["models"]] == ["v4-RNNT", "RNNT", "CTC", "Whisper"]
+    assert [model["title"] for model in answer["models"]][:2] == ["GigaAM v4 RNNT", "GigaAM v3 RNNT"]
     assert not answer["whisper_missing"] and not answer["waiting"]
     [job] = app.fake_worker.take()
     kind, request, path, windows, models, device, threads, language, terms = job
     assert (kind, request, path, models, terms) == ("reread", answer["request"], finished.path,
-                                                     ["RNNT", "CTC", "Whisper"], "Tools Calling, LLM")
+                                                     ["v4-RNNT", "RNNT", "CTC", "Whisper"], "Tools Calling, LLM")
     # Context: the words within 1.5 s on each side ("любимый" .. "и"), cut in the gaps outside them.
     (left_lo, left_hi), (right_lo, right_hi) = windows
     assert left_hi == pytest.approx(1.4) and right_lo == pytest.approx(3.7)
@@ -868,7 +916,7 @@ TOOLS_READING = heard_words(("любимый", 1.4, 1.9), ("механизм", 2
 @pytest.fixture
 def searching(app, media, monkeypatch):
     """A finished RNNT file with doubtful words; Whisper counts as downloaded."""
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "CTC", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "CTC", "Whisper"))
     app.add_files([str(media[0])])
     item = app.files[0]
     finish(app, media[0], doubtful_lines())
@@ -910,7 +958,7 @@ def test_doubtful_words_are_read_again_by_whisper(app, searching):
 def test_lines_with_wavy_words_are_read_first(app, media, monkeypatch):
     # Plan 08 B1, owner 2026-11-12: every doubtful line is read, those with a word below
     # doubt_strong (0.80, the wavy line) first, each part in text order.
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "CTC", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "CTC", "Whisper"))
     app.add_files([str(media[0])])
     item = app.files[0]
     finish(app, media[0], [doubtful_line(("вся", 1.0, 1.3, 0.9), ("мозаика.", 1.4, 2.0, 0.99)),
@@ -1014,7 +1062,7 @@ def test_offers_reach_the_result_and_the_file_for_an_ai(app, media, monkeypatch)
     """The result from the model process is a copy of the lines shown: offers found later must
     still reach it (the history and the files are written from it), and the llm file is
     written again with both versions once the search ends, and again when an offer is left."""
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "CTC", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "CTC", "Whisper"))
     app.set_settings({"outputs": ["txt", "llm"]})
     app.add_files([str(media[0])])
     item = app.files[0]
@@ -1057,7 +1105,7 @@ def test_recognising_again_ends_the_search(app, searching):
 
 
 def test_search_off_in_settings_and_the_button(app, media, monkeypatch):
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "CTC", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "CTC", "Whisper"))
     app.set_settings({"suggest": "off"})
     app.add_files([str(media[0])])
     item = app.files[0]
@@ -1074,7 +1122,7 @@ def test_search_off_in_settings_and_the_button(app, media, monkeypatch):
 
 def test_on_the_cpu_only_the_button_searches_unless_always(app, media, monkeypatch):
     """Whisper on the CPU is slower than the recording (699 s for the 455 s lecture)."""
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "Whisper"))
     app.add_files([str(media[0])])
     item = app.files[0]
     finish(app, media[0], doubtful_lines(), device="CPU")
@@ -1092,7 +1140,7 @@ def test_on_the_cpu_only_the_button_searches_unless_always(app, media, monkeypat
 
 
 def test_without_whisper_there_is_no_search_and_a_hint(app, media, monkeypatch):
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "CTC"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "CTC"))
     app.add_files([str(media[0])])
     item = app.files[0]
     finish(app, media[0], doubtful_lines())
@@ -1104,15 +1152,15 @@ def test_without_whisper_there_is_no_search_and_a_hint(app, media, monkeypatch):
 
 
 def test_whisper_text_is_checked_by_rnnt(app, media, monkeypatch):
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "CTC", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "CTC", "Whisper"))
     app.add_files([str(media[0])])
     finish(app, media[0], doubtful_lines(), model="Whisper")
     [job] = suggest_jobs(app)
-    assert job[4] == ["RNNT"]
+    assert job[4] == ["v4-RNNT"]  # the default GigaAM model
 
 
 def test_groups_of_one_line_are_read_once(app, media, monkeypatch):
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "Whisper"))
     app.add_files([str(media[0])])
     item = app.files[0]
     finish(app, media[0], [doubtful_line(("Tullz", 1.0, 1.4, 0.5), ("Colling", 1.4, 1.9, 0.99), ("и", 2.0, 2.1, 0.99),
@@ -1130,7 +1178,7 @@ def test_groups_of_one_line_are_read_once(app, media, monkeypatch):
 
 
 def test_a_line_longer_than_whisper_hears_is_read_by_groups(app, media, monkeypatch):
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "Whisper"))
     app.add_files([str(media[0])])
     item = app.files[0]
     long_line = [(f"w{i}", i * 2.0, i * 2.0 + 1.0, 0.5 if i in (1, 12) else 0.99) for i in range(16)]
@@ -1157,7 +1205,7 @@ def cyrillic_lines(count):
 @pytest.fixture
 def fast(app, monkeypatch):
     """faster-whisper chosen and downloaded, recognition on the processor, search after every file."""
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "Whisper", FAST))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "Whisper", FAST))
     app.set_settings({"whisper_cpu": "faster-whisper", "device": "CPU", "suggest": "always"})
     app.fake_worker.take()
     return app
@@ -1202,7 +1250,7 @@ def test_a_line_whisper_must_detect_is_read_on_its_own(fast, media):
 
 
 def test_whisper_cpp_reads_on_a_video_card_or_when_faster_whisper_is_missing(app, media, monkeypatch):
-    installed = {"RNNT", "Whisper", FAST}
+    installed = {"v4-RNNT", "RNNT", "Whisper", FAST}
     monkeypatch.setattr(app, "_model_installed", lambda key: key in installed)
     app.set_settings({"whisper_cpu": "faster-whisper"})  # device "Авто"
     app.add_files([str(media[0])])
@@ -1220,7 +1268,7 @@ def test_whisper_cpp_reads_on_a_video_card_or_when_faster_whisper_is_missing(app
 
 
 def test_choosing_faster_whisper_asks_to_download_it_and_not_now_goes_back(app, monkeypatch):
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "Whisper"))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "Whisper"))
     cards = app._options()["whisper_cpu"]
     assert [card["key"] for card in cards] == ["whisper.cpp", "faster-whisper"]
     assert cards[1]["note"].endswith("Скачивается отдельно, 780 МБ.") and not cards[1]["installed"]
@@ -1235,7 +1283,7 @@ def test_choosing_faster_whisper_asks_to_download_it_and_not_now_goes_back(app, 
 
 
 def test_faster_whisper_download_keeps_the_status_line_and_a_stop_goes_back(app, monkeypatch, tmp_path):
-    installed = {"RNNT", "Whisper"}
+    installed = {"v4-RNNT", "RNNT", "Whisper"}
     monkeypatch.setattr(app, "_model_installed", lambda key: key in installed)
     status = dict(app.engine)
     app.set_settings({"whisper_cpu": "faster-whisper"})
@@ -1258,7 +1306,7 @@ def test_faster_whisper_download_keeps_the_status_line_and_a_stop_goes_back(app,
 # ---------------------------------------------------------------------- faster-whisper for the main text (plan 08 C5)
 
 def test_whisper_main_text_is_read_by_faster_whisper_on_the_processor(app, media, monkeypatch):
-    installed = {"RNNT", "Whisper", FAST}
+    installed = {"v4-RNNT", "RNNT", "Whisper", FAST}
     monkeypatch.setattr(app, "_model_installed", lambda key: key in installed)
     app.set_settings({"model": "Whisper", "device": "CPU"})
     app.fake_worker.take()
@@ -1295,13 +1343,13 @@ def test_the_status_line_names_whisper_and_its_engine(app):
 
 
 def test_reread_reads_whisper_with_faster_whisper_but_the_page_sees_whisper(app, finished, monkeypatch):
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "Whisper", FAST))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "Whisper", FAST))
     app.set_settings({"whisper_cpu": "faster-whisper", "device": "CPU"})
     app.fake_worker.take()
     answer = app.reread(finished.id, [0, 3], [0, 4])
-    assert [model["key"] for model in answer["models"]] == ["RNNT", "Whisper"] and not answer["whisper_missing"]
+    assert [model["key"] for model in answer["models"]] == ["v4-RNNT", "RNNT", "Whisper"] and not answer["whisper_missing"]
     [job] = [job for job in app.fake_worker.take() if job[0] == "reread"]
-    assert job[4] == ["RNNT", FAST] and job[5] == "cpu"
+    assert job[4] == ["v4-RNNT", "RNNT", FAST] and job[5] == "cpu"
     request = answer["request"]
     heard = [Word(text="Tools", start=2.72, end=3.0), Word(text="Calling,", start=3.02, end=3.5)]
     app.handle(("reread_loading", request, FAST))
@@ -1316,28 +1364,28 @@ def test_reread_reads_whisper_with_faster_whisper_but_the_page_sees_whisper(app,
 
 def test_reread_offers_whisper_through_faster_whisper_alone(app, finished, monkeypatch):
     """whisper.cpp's file is not downloaded but faster-whisper is: Whisper is still offered."""
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", FAST))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", FAST))
     app.set_settings({"whisper_cpu": "faster-whisper", "device": "CPU"})
     app.fake_worker.take()
     answer = app.reread(finished.id, [0, 3], [0, 4])
-    assert [model["key"] for model in answer["models"]] == ["RNNT", "Whisper"]
+    assert [model["key"] for model in answer["models"]] == ["v4-RNNT", "RNNT", "Whisper"]
     app.set_settings({"device": "GPU"})
     answer = app.reread(finished.id, [0, 3], [0, 4])
-    assert [model["key"] for model in answer["models"]] == ["RNNT"] and answer["whisper_missing"]
+    assert [model["key"] for model in answer["models"]] == ["v4-RNNT", "RNNT"] and answer["whisper_missing"]
 
 
 def test_reread_of_a_file_read_on_a_video_card_keeps_whisper_cpp(app, finished, monkeypatch):
     """"Авто": the file was read on the card (finish() says DirectML), so Whisper goes there too."""
-    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("RNNT", "Whisper", FAST))
+    monkeypatch.setattr(app, "_model_installed", lambda key: key in ("v4-RNNT", "RNNT", "Whisper", FAST))
     app.set_settings({"whisper_cpu": "faster-whisper"})
     app.fake_worker.take()
     app.reread(finished.id, [0, 3], [0, 4])
     [job] = [job for job in app.fake_worker.take() if job[0] == "reread"]
-    assert job[4] == ["RNNT", "Whisper"]
+    assert job[4] == ["v4-RNNT", "RNNT", "Whisper"]
     finished.result.device = "CPU"  # "Авто" on a PC without a card
     app.reread(finished.id, [0, 3], [0, 4])
     [job] = [job for job in app.fake_worker.take() if job[0] == "reread"]
-    assert job[4] == ["RNNT", FAST]
+    assert job[4] == ["v4-RNNT", "RNNT", FAST]
 
 
 def test_a_failed_search_says_so_and_ends(app, searching):
