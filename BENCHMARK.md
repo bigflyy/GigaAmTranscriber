@@ -78,6 +78,38 @@ after that.
 
 v0.1 for comparison: CPU EXE 0.99 GiB, CUDA EXE 3.51 GiB (two download parts).
 
+## GigaAM v4 against v3, 2026-11-29 (from source)
+
+Plan 09 B4, measured on an idle PC (work queue empty, about one core busy before the
+start). Sample: the 1144 s (19 min) nlp-lab05 lecture, MP4. The app's whole pipeline
+(`experiments/gigaam_v4/speed.py`: speech search, encoder, decoder), each model in a
+fresh process; "runs" are the same file again in that process, the first one with the
+GPU warm-up. 8 CPU threads (the app's automatic count on this PC).
+
+| Model | DirectML: load | DirectML: runs | CPU: load | CPU: runs |
+| --- | ---: | ---: | ---: | ---: |
+| GigaAM v3 RNNT | 3.7 s | 8.9, 9.3, 9.1 s (128x) | 2.9 s | 64.3, 61.2 s (19x) |
+| GigaAM v4 RNNT | 4.6 s | 7.9, 8.3, 8.4 s (145x) | 3.4 s | 50.6, 49.3 s (23x) |
+| GigaAM v3 CTC | 2.6 s | 8.1, 9.6, 9.8 s (142x) | 1.9 s | 64.5, 71.8 s (18x) |
+| GigaAM v4 CTC | 7.1 s (3.8 s the second time) | 8.8, 8.1, 8.8 s (142x) | 5.8 s | 55.0, 49.8 s (23x) |
+
+v4 is not slower than v3 anywhere: on the CPU v4 RNNT takes about 20 % less time. CTC
+is no longer faster than RNNT, on either device (the numpy RNNT decoder is a small part).
+
+CPU threads (`experiments/gigaam_v4/threads_sweep.py`, encoder only, 12 lecture pieces,
+192 s of audio, three rounds, the counts taking turns):
+
+| Threads | v3 RNNT, best (all) | v4 RNNT, best (all) |
+| ---: | --- | --- |
+| 4 | 14.7 s (15.0, 14.7, 15.0) | 11.5 s (12.0, 11.5, 12.2) |
+| 8 | 10.0 s (10.5, 10.0, 10.0) | 8.3 s (8.4, 8.6, 8.3) |
+| 12 | 9.2 s (10.6, 9.2, 11.6) | 7.4 s (7.4, 8.3, 8.3) |
+| 16 | 11.7 s (18.8, 11.7, 16.6) | 10.4 s (13.4, 10.4, 11.0) |
+
+Twelve threads win the best round by about 10 % but vary more, and their middle round
+equals eight; sixteen (every logical processor) is slower. The app keeps one thread per
+physical core (8 here).
+
 ## Reproduce
 
 ```powershell
