@@ -38,6 +38,10 @@ models, Stage E speaker diarization) and plan 02 (D1-D3).
   2026-11-08 (repeated): paste a YouTube link, "or possible in the future other types of link", and get a transcript; summarise it later with a local Codex or Claude Code, or a local model ("i dont have good ones, so i barely think last one is usable").
 - 2026-11-08: fix the doubtful words automatically through an LLM (a local Codex or Claude Code): "summarize and maybe fix it (the unsure words) auto via llm (codex / claude code)". Builds on the "Для ИИ" text, which marks doubtful words as слово[?66%], and on the suggested fixes of plan 06 (the LLM could pick between the models' readings).
 
+## Releases and updates
+
+- 2026-11-29: CI/CD and updates for users: "is there ci cd possiblity? and so they could update their apps? or is it warp project responsobility?" Today releases are built and smoke-tested on the owner's PC (tools/build_windows.py, tools/wsl_build.sh) and uploaded by hand; only the Docker images have a workflow; the app never checks for a new version. Parts: GitHub Actions builds the Windows zip and Linux tar.gz with CPU smoke tests (GPU checks stay local: hosted runners have no GPU); the app says "Вышла версия X" at start (GitHub latest release); installing and updating itself is what C:\MyProjects\warp plans (download, run, update, remove, import from GitHub Releases).
+
 ## Started
 
 - 2026-11-27: running (word-by-word) subtitles for a video, to bring into Adobe Premiere Pro 2024: "can we make a file like that? to import in adobe premiere or smh? so it would be word running? Ownsemble was doing smh like that could we reuse?" The words already carry their own times (the json file and the .srt are made from them); options talked about: an .srt with one cue per word or a growing phrase (Premiere reads .srt as captions), or a see-through overlay video with the spoken word highlighted, rendered by ffmpeg from an .ass file with karaoke tags.
