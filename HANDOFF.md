@@ -87,7 +87,7 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
 - Release assets staged as hard links in build/models-2-assets (v4_ctc, v3_e2e_rnnt, v3_e2e_ctc;
   tools/stage_model_assets.py --link), catalog entries filled. NOT uploaded: the models-2 release
   does not exist yet; create it and upload (gh release upload models-2 build/models-2-assets/*)
-  with the next app release, after the owner's yes. models/v3_e2e_* are still the old shipped
+  with the v4 app release (owner 2026-11-29: "D2 with v4 release"). models/v3_e2e_* are still the old shipped
   files (only tests and experiments use them now; the build bundles v4_rnnt only).
 - Codex review (gpt-6.2-astra high, saved in C:\Users\User\.claude\tools\codex-review\data\reviews\20261129-073303-GigaAmTranscriber.md):
   fixed: a Stop on a download still waiting behind a running file cancelled the file instead
