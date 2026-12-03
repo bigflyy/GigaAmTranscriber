@@ -1,7 +1,8 @@
 # Handoff: state and findings
 
-Last updated 2026-11-29 (session 38): plan 10 Stage A measured (A1-A3), review page built,
-waiting for the owner's marks (A4); findings in docs/plans/10-gigaam-vad.md. Session 37: v0.9.0 published (GigaAM v4 RNNT the default and only
+Last updated 2026-12-03 (session 39): v0.9.2 (false "files blocked" message at start, below).
+Plan 10 Stage A measured (A1-A3, session 38), review page built, waiting for the owner's marks
+(A4); findings in docs/plans/10-gigaam-vad.md. Session 37: v0.9.0 published (GigaAM v4 RNNT the default and only
 bundled model; v4 CTC and v3 download from models-2); plan 09 finished; v0.9.1 published the same
 day (drag and drop freeze, subtitles checkbox as in the mock-up, faster-whisper without a video
 card). Next: plan 10 (GigaAM VAD against Silero), then CI as plan 11 (docs/IDEAS.md, Releases and
@@ -59,6 +60,41 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
   cue breaks stay at sentence ends; speaker "Name: " stays. Tests only (632 pass); not tried in
   Premiere. Released in v0.9.0.
 - v0.9.0 published 2026-11-29 (session 37). Nothing waits for a release now; main is pushed.
+
+## Session 39 (2026-12-03): v0.9.2, false "Windows заблокировал файлы программы" at start
+
+- Owner got the box twice (2026-12-02 19:24 and 2026-12-03 about 9:42) after ONE click on the taskbar
+  pin to build/v0.9.1 (the pin was moved there by session "Pin exe to taskbar" on 2026-12-02).
+  Both times 8 of the 10 .NET libraries were marked, and minutes later no file in the folder was.
+  What puts marks on a locally built folder and removes them again is still unknown: not the
+  app's model process (freeze_support runs before main), no Defender/SmartScreen/AppLocker event,
+  no unblock command in the PowerShell history. A running copy holding a DLL does not stop its
+  mark from being removed (tested).
+- Old code: a mark that vanished between exists() and remove() (FileNotFoundError) counted as
+  blocked, and any blocked mark showed the box and quit. Two copies started at once on a marked
+  unpack: in 15 of 20 tries at least one showed the box, sometimes both.
+- Fix deda1f5 (gigaam_app/window.py): FileNotFoundError counts as removed; other errors are tried
+  again for 1 s in all; if marks stay, dotnet_load_error() loads pythonnet and the two WebView2
+  assemblies, and the box comes only if that fails (checked from source: a marked copy of
+  Python.Runtime.dll gives the v0.8.0 "Failed to resolve Python.Runtime.Loader.Initialize", a clean
+  one None). Every start that finds marks writes a line to
+  %LOCALAPPDATA%\GigaAmTranscriber\startup.log ("download marks on N .NET libraries, K gone while
+  removing, M stayed", then the errors): if the owner's folder gets marks again, that log says when.
+  Tests: 7 new in tests/test_window.py (race test with a ready/go barrier fails on the old code);
+  full suite 666 passed, 4 skipped. Opus review (Codex quota held for Mon-Wed): race test timing,
+  8 s worst-case retry, log robustness, real probe test: all fixed; log location nit rejected.
+  The failure path (marks stay and .NET refuses) is not run in the built app: it would show a
+  MessageBox on the owner's screen.
+- Builds `C:\MyProjects\GigaAmTranscriber\build\v0.9.2` (zip 597.4 MiB) and WSL ~/gigaam-build-092
+  (tar.gz 529.5 MiB): all smoke tests; sha256sum -c OK. Built app on an unpacked release zip with
+  all 245 files marked, two copies started together off screen: both windows opened, no library
+  left marked (that run did not overlap: one copy removed all 10 marks). Window took 25 s on the
+  marked unpack against 1.5 s normally (first start after unpack, likely file scanning); not looked into.
+- Owner chose "Fix now and release v0.9.2". Published: main and annotated tag v0.9.2 pushed
+  (644abdc), release https://github.com/bigflyy/GigaAmTranscriber/releases/tag/v0.9.2 (Latest) with
+  the five files; GitHub's digests equal SHA256SUMS.txt. (GitHub was unreachable for a while after
+  the push; the release was created after a session restart.) The owner's taskbar pin still
+  opens build/v0.9.1.
 
 ## Session 38 (2026-11-29): plan 10 Stage A (GigaAM VAD against Silero)
 
