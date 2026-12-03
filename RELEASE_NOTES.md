@@ -1,6 +1,19 @@
-# GigaAM Transcriber v0.9.1
+# GigaAM Transcriber v0.9.2
 
-Fixes and small changes after v0.9.0. The notes of v0.9.0 follow.
+One fix after v0.9.1. The notes of v0.9.1 and v0.9.0 follow.
+
+- **No more false "Windows заблокировал файлы программы" message at start.** When the app
+  was unpacked from the downloaded zip with Explorer and started twice at once (for example a
+  double-click done twice while the first start was still loading), one copy could show this
+  message and quit, sometimes both, although nothing was blocked: the other copy had just
+  unblocked the files. Now a file that is already unblocked counts as unblocked, a busy file is
+  tried again, and the message appears only if Windows really refuses to load the program's
+  files. Each such start is noted in `startup.log` in
+  `%LOCALAPPDATA%\GigaAmTranscriber`.
+
+## New in v0.9.1
+
+Fixes and small changes after v0.9.0.
 
 - **Dragging files no longer freezes the window.** With a long list of files, the window
   hung while files were dragged over it, and "Отпустите, чтобы добавить файлы" stayed on screen
