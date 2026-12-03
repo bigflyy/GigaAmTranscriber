@@ -565,9 +565,9 @@ def add_whisper_arguments(parser):
                         help="a short Russian speech file for it (default: build/whisper-test/clips/lecture-4.mp3)")
     parser.add_argument("--no-whisper-test", action="store_true", help="do not transcribe with Whisper")
     parser.add_argument("--fast-whisper-model", type=Path,
-                        default=ROOT / "build" / "cpu-asr-test" / "models" / "fw-turbo-int8",
+                        default=downloads_dir() / "faster_whisper_large_v3_turbo_int8",
                         help="a downloaded faster-whisper model folder for its smoke test on --whisper-audio "
-                             "(default: build/cpu-asr-test/models/fw-turbo-int8)")
+                             "(default: the app's download folder)")
     parser.add_argument("--no-fast-whisper-test", action="store_true", help="do not read with faster-whisper")
     parser.add_argument("--speaker-model", type=Path, default=downloads_dir() / "speakers_community1",
                         help="a downloaded speaker model folder for the speaker smoke test, run on "

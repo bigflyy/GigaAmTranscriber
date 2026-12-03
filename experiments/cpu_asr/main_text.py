@@ -1,7 +1,7 @@
 """Whole transcript of one file with one engine, as the app makes the main text (plan 08 C4).
 
     python -I experiments/cpu_asr/main_text.py AUDIO NAME OUT_DIR --engine wcpp|fw|rnnt
-        [--fw-folder build/cpu-asr-test/models/fw-turbo-int8] [--language auto] [--threads 8]
+        [--fw-folder the app's downloaded faster_whisper_large_v3_turbo_int8] [--language auto] [--threads 8]
 
 Engines:
 - wcpp: the app's Whisper (whisper.cpp, ggml large-v3-turbo q5_0) on the CPU;
@@ -32,7 +32,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from gigaam_app.engine import Transcriber  # noqa: E402
-from gigaam_app.paths import models_dir  # noqa: E402
+from gigaam_app.paths import downloads_dir, models_dir  # noqa: E402
 
 
 class _MemoryCounters(ctypes.Structure):
@@ -102,7 +102,7 @@ def main():
     parser.add_argument("name")
     parser.add_argument("out_dir")
     parser.add_argument("--engine", choices=("wcpp", "wcppg", "fw", "fwm", "rnnt"), required=True)
-    parser.add_argument("--fw-folder", default="build/cpu-asr-test/models/fw-turbo-int8")
+    parser.add_argument("--fw-folder", default=str(downloads_dir() / "faster_whisper_large_v3_turbo_int8"))
     parser.add_argument("--language", default="auto")
     parser.add_argument("--threads", type=int, default=8)
     args = parser.parse_args()
