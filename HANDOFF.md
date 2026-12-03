@@ -93,8 +93,21 @@ now" - fixes go to main and wait; no release for each one. In main since v0.7.0:
 - Owner chose "Fix now and release v0.9.2". Published: main and annotated tag v0.9.2 pushed
   (644abdc), release https://github.com/bigflyy/GigaAmTranscriber/releases/tag/v0.9.2 (Latest) with
   the five files; GitHub's digests equal SHA256SUMS.txt. (GitHub was unreachable for a while after
-  the push; the release was created after a session restart.) The owner's taskbar pin still
-  opens build/v0.9.1.
+  the push; the release was created after a session restart.) The taskbar pin
+  (%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\GigaAmTranscriber.lnk)
+  now opens build/v0.9.2/app (owner's choice).
+- Deleted on the owner's yes ("delete what we wont need"): build/v0.9.1 (2.1 GB), WSL
+  ~/gigaam-build-091 (806 MB, frees C: after the WSL disk compaction), build/v0.9.2/release
+  (1.2 GB, all five files on GitHub with equal digests), build/cpu-asr-test/models/fw-turbo-int8
+  (781 MB, byte-identical to the app's downloaded faster_whisper_large_v3_turbo_int8; the
+  defaults of tools/build_windows.py --fast-whisper-model and experiments/cpu_asr/main_text.py
+  --fw-folder now point at the app's download folder). C: 23.5 -> 27.5 GB free.
+  Kept: build/cpu-asr-test/{interview,audiozapis,call2023,lecture} .npy pieces (690 MB, inputs
+  of plan 08 experiments, regenerable with dump_pieces.py but plan 08 is not closed);
+  ~/.cache/gigaam checkpoints (2.2 GB, shared: other tools may transcribe with GigaAM);
+  WSL ~/.cache/pip (473 MB, shared).
+- Gotcha: from Git Bash, `wsl.exe ... --exec rm -rf /home/...` gets its Linux path rewritten
+  into a Windows one and silently deletes nothing; use MSYS_NO_PATHCONV=1.
 
 ## Session 38 (2026-11-29): plan 10 Stage A (GigaAM VAD against Silero)
 
