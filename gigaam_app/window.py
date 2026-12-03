@@ -16,11 +16,12 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 
 from . import __version__
 from .controller import FILE_DIALOG_TYPES, Controller
 from .history import History
-from .paths import history_dir
+from .paths import downloads_dir, history_dir
 from .worker import WorkerProcess
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -140,6 +141,9 @@ def missing_runtime():
 # pythonnet's Python.Runtime.dll, clr_loader's ClrLoader.dll and the two WebView2 libraries.
 DOTNET_DIRS = ("pythonnet", "clr_loader", "webview/lib")
 DOWNLOAD_MARK = ":Zone.Identifier"
+MARK_RETRY_SECONDS = 1.0   # how long marks that will not go are tried again, all libraries together
+MARK_RETRY_STEP = 0.1
+MARKS_SEEN = {"found": 0, "gone_meanwhile": 0}  # of the last clear_download_marks, for startup.log
 
 
 def clear_download_marks(root=None):
@@ -149,7 +153,13 @@ def clear_download_marks(root=None):
     onto every file it extracts, and .NET Framework then refuses to load those libraries:
     pythonnet fails with "Failed to resolve Python.Runtime.Loader.Initialize" (seen on a user's
     PC with v0.8.0). Only the frozen Windows build needs this; source runs use the venv's files.
-    Returns the files that still carry the mark (the folder may be read-only).
+    Returns [(library, error text)] for the marks that stayed (the folder may be read-only).
+
+    A mark that is gone by the time it is removed counts as removed: another copy of the
+    program, or whatever put the marks there, may remove it at the same moment (v0.9.1
+    showed the "blocked" message for marks that were gone a moment later). Other errors
+    are tried again for up to MARK_RETRY_SECONDS in all, in case something holds a file for
+    a moment.
     """
     if root is None:
         if sys.platform != "win32" or not getattr(sys, "frozen", False):
@@ -158,23 +168,67 @@ def clear_download_marks(root=None):
         if root is None:
             return []
     still_marked = []
+    MARKS_SEEN.update(found=0, gone_meanwhile=0)
+    deadline = None  # set at the first error that may pass (a file held for a moment)
     for folder in DOTNET_DIRS:
         for library in sorted((Path(root) / folder).rglob("*.dll")):
             mark = str(library) + DOWNLOAD_MARK
-            if not os.path.exists(mark):
-                continue
-            try:
-                os.remove(mark)
-            except OSError:
-                still_marked.append(library)
+            if os.path.exists(mark):
+                MARKS_SEEN["found"] += 1
+            while os.path.exists(mark):
+                try:
+                    os.remove(mark)
+                    break
+                except FileNotFoundError:
+                    MARKS_SEEN["gone_meanwhile"] += 1
+                    break  # removed by someone else in between: just as good
+                except OSError as error:
+                    # One time limit for all libraries: a folder that stays blocked for good
+                    # (read-only, Program Files) delays the start by at most this much.
+                    if deadline is None:
+                        deadline = time.monotonic() + MARK_RETRY_SECONDS
+                    if time.monotonic() >= deadline:
+                        still_marked.append((library, f"{type(error).__name__}: {error}"))
+                        break
+                    time.sleep(MARK_RETRY_STEP)
     return still_marked
 
 
+def dotnet_load_error():
+    """None when pythonnet and the WebView2 libraries load, else the error text.
+
+    Used only when some download marks could not be removed: the window is still tried,
+    and the "blocked" message is shown only if .NET really refuses the libraries."""
+    try:
+        import clr  # noqa: F401  (pythonnet: loads Python.Runtime.dll through ClrLoader.dll)
+        from webview.util import interop_dll_path
+        for name in ("Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll"):
+            clr.AddReference(interop_dll_path(name))
+    except Exception as error:  # pythonnet raises its own and .NET exception types
+        return f"{type(error).__name__}: {error}"
+    return None
+
+
+def write_startup_log(lines):
+    """Append dated lines to startup.log beside the downloaded models, for a later look at
+    what went wrong at start (the message box itself is not kept). Never fails."""
+    try:
+        path = downloads_dir().parent / "startup.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with open(path, "a", encoding="utf-8", errors="replace") as handle:
+            # .NET error texts can span lines: one dated line per entry.
+            handle.writelines(f"{stamp} {__version__} {' | '.join(line.splitlines())}\n" for line in lines)
+    except Exception:  # a log must never stop the start
+        pass
+
+
 def blocked_files_message(files):
-    """Text for the case when the marks could not be removed: how to unblock the folder by hand."""
+    """Text for the case when marks stayed and .NET refused the libraries: how to unblock the
+    folder by hand. files: [(library, error text)] from clear_download_marks."""
     folder = Path(sys.executable).resolve().parent
     return ("Windows заблокировал файлы программы, потому что она скачана из интернета, "
-            f"и снять блокировку не удалось ({len(files)} файлов, например {files[0].name}).\n\n"
+            f"и снять блокировку не удалось ({len(files)} файлов, например {files[0][0].name}).\n\n"
             "Разблокируйте папку и запустите программу снова. В PowerShell:\n"
             f"  Get-ChildItem -Recurse \"{folder}\" | Unblock-File\n\n"
             "Или распакуйте архив заново, сначала открыв его свойства и отметив \"Разблокировать\".", None)
@@ -344,9 +398,17 @@ def main(argv=None, scenario=None):
         show_native_message(*problem)
         return 1
     blocked = clear_download_marks()
+    if MARKS_SEEN["found"]:
+        # Rare after the first start of a fresh unpack; a note tells when marks come back.
+        write_startup_log([f"download marks on {MARKS_SEEN['found']} .NET libraries, "
+                           f"{MARKS_SEEN['gone_meanwhile']} gone while removing, {len(blocked)} stayed"])
     if blocked:
-        show_native_message(*blocked_files_message(blocked))
-        return 1
+        load_error = dotnet_load_error()
+        write_startup_log([f"mark stayed on {library.name}: {error}" for library, error in blocked]
+                          + [f".NET libraries: {load_error or 'loaded anyway'}"])
+        if load_error:
+            show_native_message(*blocked_files_message(blocked))
+            return 1
     import webview
     from webview.dom import DOMEventHandler
 

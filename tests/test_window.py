@@ -3,6 +3,7 @@
 import json
 import re
 import sys
+import time
 
 import pytest
 
@@ -125,3 +126,150 @@ def test_download_marks_are_removed_from_dotnet_libraries(tmp_path):
 
 def test_download_marks_skipped_outside_the_frozen_build():
     assert window.clear_download_marks() == []
+
+
+def fake_library(root):
+    library = root / "pythonnet" / "runtime" / "Python.Runtime.dll"
+    library.parent.mkdir(parents=True)
+    library.write_bytes(b"MZ")
+    return library
+
+
+def test_mark_removed_by_someone_else_counts_as_removed(tmp_path, monkeypatch):
+    """v0.9.1: the mark was there when checked and gone when removed -> false "blocked" message."""
+    fake_library(tmp_path)
+    monkeypatch.setattr(window.os.path, "exists", lambda path: path.endswith(window.DOWNLOAD_MARK))
+
+    def gone(path):
+        raise FileNotFoundError(2, "The system cannot find the file specified", path)
+    monkeypatch.setattr(window.os, "remove", gone)
+    assert window.clear_download_marks(tmp_path) == []
+    assert window.MARKS_SEEN == {"found": 1, "gone_meanwhile": 1}
+
+
+def test_mark_held_for_a_moment_is_tried_again(tmp_path, monkeypatch):
+    fake_library(tmp_path)
+    monkeypatch.setattr(window.os.path, "exists", lambda path: path.endswith(window.DOWNLOAD_MARK))
+    monkeypatch.setattr(window.time, "sleep", lambda seconds: None)
+    calls = []
+
+    def busy_twice(path):
+        calls.append(path)
+        if len(calls) <= 2:
+            raise PermissionError(32, "The process cannot access the file", path)
+    monkeypatch.setattr(window.os, "remove", busy_twice)
+    assert window.clear_download_marks(tmp_path) == []
+    assert len(calls) == 3
+
+
+def test_marks_that_stay_are_reported_within_one_time_limit(tmp_path, monkeypatch):
+    """A folder blocked for good (read-only, Program Files) delays the start by at most
+    MARK_RETRY_SECONDS in all, not per library."""
+    library = fake_library(tmp_path)
+    other = tmp_path / "clr_loader" / "ClrLoader.dll"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"MZ")
+    monkeypatch.setattr(window, "MARK_RETRY_SECONDS", 0.3)
+    monkeypatch.setattr(window, "MARK_RETRY_STEP", 0.05)
+    monkeypatch.setattr(window.os.path, "exists", lambda path: path.endswith(window.DOWNLOAD_MARK))
+    calls = []
+
+    def denied(path):
+        calls.append(path)
+        raise PermissionError(5, "Access is denied", path)
+    monkeypatch.setattr(window.os, "remove", denied)
+    started = time.monotonic()
+    blocked = window.clear_download_marks(tmp_path)
+    assert time.monotonic() - started < 0.55
+    assert [path for path, _ in blocked] == [library, other]
+    assert all(error.startswith("PermissionError") and "Access is denied" in error for _, error in blocked)
+    assert len(calls) > 2  # tried again before giving up
+    assert "Python.Runtime.dll" in window.blocked_files_message(blocked)[0]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason=".NET libraries load on Windows only")
+def test_dotnet_probe_loads_the_real_libraries():
+    """The probe runs for real (its own process, so .NET stays out of the test process):
+    it must say None on a healthy install, or every start with a stuck mark shows the box."""
+    import subprocess
+    from pathlib import Path
+    repository = str(Path(window.__file__).resolve().parents[1])
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+            "from gigaam_app.window import dotnet_load_error; print(dotnet_load_error())")
+    result = subprocess.run([sys.executable, "-I", "-c", code, repository],
+                            capture_output=True, text=True, timeout=120)
+    assert result.stdout.strip() == "None", result.stdout + result.stderr
+
+
+class Started(Exception):
+    """Raised by the fake worker: main() got past the start checks."""
+
+
+def start_main(tmp_path, monkeypatch, load_error):
+    """Run main() with one mark that stayed; returns (exit code or "started", messages shown)."""
+    monkeypatch.setenv("GIGAAM_DOWNLOADS", str(tmp_path / "models"))
+    monkeypatch.setattr(window, "missing_runtime", lambda: None)
+    monkeypatch.setattr(window, "clear_download_marks",
+                        lambda: [(tmp_path / "ClrLoader.dll", "PermissionError: Access is denied")])
+    monkeypatch.setattr(window, "dotnet_load_error", lambda: load_error)
+    monkeypatch.setattr(window, "MARKS_SEEN", {"found": 3, "gone_meanwhile": 0})
+    shown = []
+    monkeypatch.setattr(window, "show_native_message", lambda text, link: shown.append(text))
+
+    def worker(events):
+        raise Started
+    monkeypatch.setattr(window, "WorkerProcess", worker)
+    try:
+        return window.main([]), shown
+    except Started:
+        return "started", shown
+
+
+def test_window_still_starts_when_dotnet_loads_despite_a_mark(tmp_path, monkeypatch):
+    result, shown = start_main(tmp_path, monkeypatch, load_error=None)
+    assert result == "started" and shown == []
+    log = (tmp_path / "startup.log").read_text(encoding="utf-8")
+    assert "mark stayed on ClrLoader.dll: PermissionError" in log and "loaded anyway" in log
+    assert "download marks on 3 .NET libraries, 0 gone while removing, 1 stayed" in log
+
+
+def test_blocked_message_when_dotnet_refuses_the_libraries(tmp_path, monkeypatch):
+    result, shown = start_main(tmp_path, monkeypatch, load_error="FileLoadException: 0x80131515")
+    assert result == 1 and len(shown) == 1 and "ClrLoader.dll" in shown[0]
+    assert "FileLoadException" in (tmp_path / "startup.log").read_text(encoding="utf-8")
+
+
+RACE_CHILD = r'''
+import os, sys
+sys.path.insert(0, sys.argv[3])
+from gigaam_app.window import clear_download_marks
+print("ready", flush=True)  # imported: the parent releases both copies together
+while not os.path.exists(sys.argv[2]):
+    pass
+print(len(clear_download_marks(sys.argv[1])), flush=True)
+'''
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="NTFS streams are Windows only")
+def test_two_copies_starting_together_both_clear_the_marks(tmp_path):
+    """Two copies started at once on a freshly unpacked folder: before the fix, in 15 of 20
+    tries at least one of them reported blocked files and quit."""
+    import subprocess
+    from pathlib import Path
+    root = tmp_path / "internal"
+    libraries = [root / folder / f"lib{index}.dll" for folder in window.DOTNET_DIRS for index in range(4)]
+    for library in libraries:
+        library.parent.mkdir(parents=True, exist_ok=True)
+        library.write_bytes(b"MZ")
+    repository = str(Path(window.__file__).resolve().parents[1])
+    for trial in range(5):
+        for library in libraries:
+            with open(str(library) + window.DOWNLOAD_MARK, "w") as stream:
+                stream.write("[ZoneTransfer]\nZoneId=3\n")
+        go = tmp_path / f"go{trial}"
+        copies = [subprocess.Popen([sys.executable, "-I", "-c", RACE_CHILD, str(root), str(go), repository],
+                                   stdout=subprocess.PIPE, text=True) for _ in range(2)]
+        assert [copy.stdout.readline().strip() for copy in copies] == ["ready", "ready"]
+        go.touch()
+        assert [copy.communicate(timeout=60)[0].strip() for copy in copies] == ["0", "0"]
+        assert not any(Path(str(library) + window.DOWNLOAD_MARK).exists() for library in libraries)
