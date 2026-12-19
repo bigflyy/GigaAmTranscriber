@@ -31,6 +31,8 @@ models, Stage E speaker diarization) and plan 02 (D1-D3).
 
 - 2026-11-08: other speaker-labelling engines after v0.6.0: "lets try this approach in v1 and try others in future". Candidates from session 18 (HANDOFF.md): Nemotron-3-Diarization (needs a newer NeMo or own ONNX code), newer pyannote releases, DiariZen if its licence changes; measure them with experiments/diarization on the kremlin.ru set and AMI.
 
+- 2026-12-19: voice profiles, "it is a good idea to add voice profiles" (= plan 07 Stage F, voice library). A fork has it ready: github.com/dwafsgr53g/GigaAmTranscriber, branch fix/reference-profile-matching (8 commits, 2026-12-02, MIT). Save a clean sample (3 s or more) of a person; only the 256-number voice print is kept, in voice-profiles.json; after the speaker search a matching speaker is named "Name (сходство NN%)". Matching: up to 32 clean windows per speaker, at least 3, threshold 0.72 (untested on real audio), margin 0.05 over the runner-up, one speaker per profile. Same branch: an optional FFmpeg audio filter (-af only, e.g. highpass plus afftdn) and a Windows CI workflow. Merged cleanly into main on 2026-12-19. To do when started: bring the branch in keeping the author's commits, run the tests, tune the threshold on the session 18 recordings.
+
 ## Window
 
 - 2026-11-09: side panels that can be hidden, for small screens: "we could make both panels hideable, to fix the small monitor problem". Said about the file list and a speakers panel (mock-up A1); the owner chose a speaker line instead (A2), so for now this is about hiding the file list.
