@@ -22,6 +22,21 @@ Plan 04 (Whisper) done: v0.4.0. Plan 02 (window) has D for later; plan 01 still
 holds B9, F (Parakeet, Qwen3-ASR, F5 for suggestions) (its E moved to plan 07).
 Owner's ideas: [docs/IDEAS.md](docs/IDEAS.md).
 
+## Linux on the video card (2026-12-25, not released)
+
+- GigaAM on Linux runs on a separate video card through ONNX Runtime's WebGPU plugin (onnxruntime 1.32.0 +
+  onnxruntime-ep-webgpu 0.6.0, Vulkan); Windows stays on onnxruntime-directml 1.23.0. Code: asr.webgpu_devices,
+  gpu_providers, create_session; tests/test_webgpu.py. Installed for the owner in ~/Applications/GigaAmTranscriber
+  (built on 26.04, so it needs glibc 2.43: a release must be built on 24.04). The version still says 0.9.2.
+- Measured (RTX 4070 laptop, v4 RNNT): 87 min lecture 28.5 s, 9489 words identical to the CPU; in the window with the
+  Whisper check after it 117 s in all, 243 offers, peak 4.9 GB of video memory. 300 s: RTX 1.7 s, CPU 6-7.5 s, Radeon 780M 8.5 s,
+  so "Auto" ignores integrated cards.
+- Speaker models stay on the CPU there (out of memory at batch 32; at batch 8 no faster).
+- Card memory full: "Auto" goes on with the CPU, also in the middle of a file (checked with the card really full).
+- The plugin picks the card by powerPreference, not by the device passed to add_provider_for_devices.
+- storageBufferCacheMode=lazyRelease keeps 1.5 GB instead of 3.8 GB but takes 4.7 s instead of 1.7 s: not used.
+- Test trap: the app resolves symlinks, so a linked media file gets its transcripts beside the real one. Copy instead.
+
 ## Waiting for the next release
 
 Owner 2026-11-12: "maybe we pile up fixes for next release, because releasing would be slow
@@ -1717,3 +1732,43 @@ Where the old pipeline loses time, for the same file on CUDA:
   Session 2 copies are in its scratchpad `ref/`.
 - Storage rule from the owner: up to ~3 GB of new files without asking. `dist/` is deleted;
   the FFmpeg source and the old licence zip are in `third_party/` (gitignored).
+
+## Linux migration
+
+Written 2026-12-13 by the linux-move session (C:\MyProjects\linux-move\docs\plans\01-move-to-ubuntu.md), from
+reading the code. Target: Ubuntu 26.04 LTS on this PC, dual boot, Wayland only; Windows stays for Windows-only
+work. The move copies the folder whole, so untracked and ignored files travel with it.
+
+- Windows release (tools/build_windows.py, packaging/GigaAmTranscriber.spec, launchers/*.py -> gigaam-cli.exe and
+  GigaAmTranscriber.exe, bundled ffmpeg.exe, windows-x64 zip): stays Windows-only; build it after booting
+  Windows, or later on a CI Windows runner (docs/IDEAS.md) - medium
+- tools/gui_smoke_test.py (hidden desktop, PrintWindow, WM_CLOSE on the EXE): Windows-only; Linux already has the
+  Xvfb smoke test in tools/build_linux.py and tools/window_check.py - easy (nothing to port)
+- tools/wsl_build.sh (wsl.exe + agg-queue.exe wrapper, models default /mnt/c/Users/User/AppData/Local/
+  GigaAmTranscriber/models): run tools/build_linux.py natively; models from ~/.local/share/gigaam-transcriber/
+  models (copy them over from the Windows partition) - easy
+- Linux build venv ~/.venvs/gigaam-build was made in WSL Ubuntu 24.04 (Python 3.12, glibc 2.39). 26.04 has a
+  newer Python, so the pinned wheels (numpy, onnxruntime 1.23.0, ctranslate2, pyinstaller) must exist for it
+  (to check). A release built on 26.04 needs its newer glibc, so build releases in an Ubuntu 24.04 container
+  (distrobox/docker) to keep 24.04 users - medium
+- (Done 2026-12-25 with WebGPU instead of CUDA, see "Linux on the video card".) onnxruntime-directml (requirements.txt, win32 marker; DmlExecutionProvider in gigaam_app/asr.py, worker.py):
+  Linux gets the CPU onnxruntime. For the RTX 4070 install onnxruntime-gpu[cuda,cudnn]==1.23.0 as the Dockerfile
+  cuda variant does (asr.py already handles the CUDA provider) - easy for dev, hard to ship in the tar.gz
+- gigaam-config.json (untracked dev settings) has "device": "GPU"; with the CPU onnxruntime GigaAM stops with
+  "No GPU provider in this build"; use "Auto" or install onnxruntime-gpu - easy
+- gigaam_app/window.py: Edge WebView2 via pythonnet, winreg checks, MessageBoxW. The GTK/WebKitGTK branch exists
+  (apt python3-gi gir1.2-webkit2-4.1; a source venv needs --system-site-packages) but was only tested under WSL +
+  Xvfb: check drag and drop, the file dialog and the dark theme on GNOME Wayland, and that gir1.2-webkit2-4.1 is
+  still packaged in 26.04 - medium
+- third_party/whisper.cpp/windows-x64/*.dll (Vulkan SDK from C:/Users/User/.venvs/vulkan-build): linux-x64/*.so is
+  already built with Vulkan; needs libvulkan1 and the NVIDIA driver. Rebuild with tools/build_whisper_cpp.py after
+  apt install cmake ninja-build g++ libvulkan-dev spirv-headers glslc - easy
+- Bundled ffmpeg.exe (gigaam_app/paths.py ffmpeg_executable): Linux uses the system ffmpeg (apt install ffmpeg),
+  as the Linux build already does - easy
+- Dev envs C:\Users\User\.venvs\gigaam-app and the WSL ~/.venvs (gigaam-v4, cpu-asr-exp, diar-exp): recreate in
+  ~/.venvs on Ubuntu (pytorch.org Linux CUDA wheels for requirements-export.txt); drop Git Bash, MSYS_NO_PATHCONV,
+  cygpath, agg-queue.exe and C:\ paths from the workflow notes here - easy
+- Docker (Dockerfile, DOCKER.md), so far built with Docker Desktop on WSL2: native Docker Engine; the cuda image
+  needs nvidia-container-toolkit - easy
+- Works on Linux unchanged: gigaam/, gigaam_app/ (XDG data paths, xdg-open, .so loading), the CLI, tests/,
+  tools/build_linux.py, packaging/GigaAmTranscriber-linux.spec, .github/workflows/publish-containers.yml

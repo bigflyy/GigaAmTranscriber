@@ -45,5 +45,5 @@ The sv-ttk attempt is kept as a patch outside the repo, not committed.
 ### Stage D: Later
 
 - [ ] **D1** NVIDIA on Linux (onnxruntime-gpu with CUDA and cuDNN, like the Docker CUDA image)
-- [ ] **D2** Experiment: ONNX Runtime WebGPU provider (Vulkan, any GPU make) as a light GPU option on Linux; check it is packaged and gives the same text
+- [x] **D2** Experiment: ONNX Runtime WebGPU provider (Vulkan, any GPU make) as a light GPU option on Linux; check it is packaged and gives the same text. Result 2026-12-24 (Ubuntu 26.04, RTX 4070 laptop, driver 595, v4 RNNT, 600 s of a lecture, from source): pip onnxruntime-ep-webgpu 0.6.0 (7 MB wheel, 17 MB library, a plugin for onnxruntime >= 1.24.4; tested with 1.32.0, the app pins 1.23.0) runs over Vulkan: 3.6 s first run, 2.8 s second; CPU 11.8 / 11.4 s; all 1141 words identical. Peak video memory seen 4.6 GB. Registered with register_execution_provider_library, card chosen by vendor id through add_provider_for_devices. Built into the Linux app 2026-12-25 (HANDOFF, "Linux on the video card"). Makes D1 (CUDA) unnecessary unless this fails somewhere
 - [ ] **D3** Optional ideas from the mockups: audio playback from a text line, search in the text (recent files: done in B9)
