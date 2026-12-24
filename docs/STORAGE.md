@@ -4,7 +4,7 @@ Written 2026-12-19. What this project can delete to free space; see ~/.claude/ru
 
 ## Free
 
-- `/home/bigfly/Applications/GigaAmTranscriber-v0.9.2-cpu` (Linux): the released processor-only app, kept as a fallback until the owner is happy with the video card build. Back: GitHub release v0.9.2, 530 MB.
+- Nothing yet.
 
 ## Rebuild
 
