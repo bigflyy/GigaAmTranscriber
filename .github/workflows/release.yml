@@ -39,17 +39,23 @@ jobs:
       - name: Models and test audio
         run: |
           gh release download "$MODEL_RELEASE" -p '*-linux-x64.tar.gz' -O app.tar.gz
-          tar -xzf app.tar.gz --strip-components=1 GigaAmTranscriber/models && rm app.tar.gz
+          tar -xzf app.tar.gz --strip-components=1 GigaAmTranscriber/models
+          rm app.tar.gz
           for model in Whisper Speakers; do ~/venv/bin/python -m gigaam_app.cli --download "$model"; done
           curl -fsSL --retry 3 -o ~/speech.wav "$TEST_AUDIO"
       - id: whisper
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: third_party/whisper.cpp/linux-x64
           key: whisper-cpp-linux-${{ hashFiles('tools/build_whisper_cpp.py') }}
       - name: Build whisper.cpp
         if: steps.whisper.outputs.cache-hit != 'true'
         run: ~/venv/bin/python tools/build_whisper_cpp.py
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.whisper.outputs.cache-hit != 'true'
+        with:
+          path: third_party/whisper.cpp/linux-x64
+          key: whisper-cpp-linux-${{ hashFiles('tools/build_whisper_cpp.py') }}
       - name: Build and smoke-test the app
         run: |
           ~/venv/bin/python tools/build_linux.py --out ~/build --release ~/release --shots ~/shots \
@@ -76,15 +82,17 @@ jobs:
       - name: Models, FFmpeg and test audio
         run: |
           gh release download "$MODEL_RELEASE" -p '*-linux-x64.tar.gz' -O app.tar.gz
-          tar -xzf app.tar.gz --strip-components=1 GigaAmTranscriber/models && rm app.tar.gz
+          tar -xzf app.tar.gz --strip-components=1 GigaAmTranscriber/models
+          rm app.tar.gz
           mkdir -p third_party/ffmpeg
           gh release download "$MODEL_RELEASE" -p 'FFmpeg-*-source.zip' -D third_party/ffmpeg
           gh release download 8.0.1 -R GyanD/codexffmpeg -p 'ffmpeg-8.0.1-full_build.zip' -O ffmpeg.zip
-          unzip -q ffmpeg.zip -d ffmpeg && rm ffmpeg.zip
+          python -m zipfile -e ffmpeg.zip ffmpeg
+          rm ffmpeg.zip
           for model in Whisper Speakers; do python -m gigaam_app.cli --download "$model"; done
           curl -fsSL --retry 3 -o speech.wav "$TEST_AUDIO"
       - id: whisper
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: third_party/whisper.cpp/windows-x64
           key: whisper-cpp-windows-${{ hashFiles('tools/build_whisper_cpp.py') }}
@@ -94,6 +102,11 @@ jobs:
           "$CONDA/Scripts/conda.exe" create -qy -p C:/vk -c conda-forge --override-channels \
             shaderc libvulkan-loader libvulkan-headers spirv-headers
           python tools/build_whisper_cpp.py --vulkan-sdk C:/vk/Library --work C:/w
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.whisper.outputs.cache-hit != 'true'
+        with:
+          path: third_party/whisper.cpp/windows-x64
+          key: whisper-cpp-windows-${{ hashFiles('tools/build_whisper_cpp.py') }}
       - name: Build and smoke-test the app
         run: |
           python tools/build_windows.py --out build --ffmpeg ffmpeg/ffmpeg-8.0.1-full_build/bin/ffmpeg.exe \
