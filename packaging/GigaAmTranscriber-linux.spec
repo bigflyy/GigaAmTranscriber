@@ -25,6 +25,8 @@ import re
 import subprocess
 import sys
 
+from PyInstaller.utils.hooks import collect_dynamic_libs
+
 ROOT = Path(SPECPATH).resolve().parent
 GI_DIR = Path(os.environ.get("GIGAAM_GI_DIR", "/usr/lib/python3/dist-packages/gi"))
 
@@ -97,9 +99,16 @@ def gi_stdlib_imports():
     return sorted(name for name in found if name.split(".")[0] in sys.stdlib_module_names)
 
 
+# GigaAM on the video card: ONNX Runtime's WebGPU plugin, a library that asr.webgpu_device() loads
+# from its own package folder. The Vulkan loader (libvulkan.so.1) and the driver are the system's.
+WEBGPU_LIBRARIES = collect_dynamic_libs("onnxruntime_ep_webgpu")
+if not WEBGPU_LIBRARIES:
+    sys.exit("onnxruntime-ep-webgpu is not installed: pip install -r requirements-build.txt")
+
+
 def analysis(script, datas=(), hiddenimports=()):
     return Analysis([str(ROOT / "launchers" / script)], pathex=[str(ROOT)], datas=list(datas),
-                    hiddenimports=list(hiddenimports), excludes=EXCLUDES, noarchive=False, optimize=1)
+                    binaries=WEBGPU_LIBRARIES, hiddenimports=["onnxruntime_ep_webgpu", *hiddenimports], excludes=EXCLUDES, noarchive=False, optimize=1)
 
 
 def without_system_stack(binaries, names):

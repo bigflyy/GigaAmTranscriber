@@ -7,6 +7,7 @@ per-step call into ONNX Runtime or a GPU would cost more than the arithmetic.
 """
 
 from dataclasses import dataclass
+import functools
 import json
 import os
 from pathlib import Path
@@ -16,9 +17,11 @@ import numpy as np
 import onnxruntime as ort
 
 WORD_START = "▁"  # SentencePiece marks the first piece of every word with this character
-GPU_PROVIDERS = ("CUDAExecutionProvider", "DmlExecutionProvider")
+# WebGPU (Vulkan on Linux, any make of card) is a plugin from its own package, onnxruntime-ep-webgpu.
+WEBGPU = "WebGpuExecutionProvider"
+GPU_PROVIDERS = ("CUDAExecutionProvider", "DmlExecutionProvider", WEBGPU)
 PROVIDER_NAMES = {"CUDAExecutionProvider": "GPU (CUDA)", "DmlExecutionProvider": "GPU (DirectML)",
-                  "CPUExecutionProvider": "CPU"}
+                  WEBGPU: "GPU (WebGPU)",                   "CPUExecutionProvider": "CPU"}
 # Word confidence of a model on GigaAM v3's scale, so that one pair of doubt thresholds
 # (Settings.doubt_light 0.97, doubt_strong 0.80) fits every model, as whisper_model's
 # WHISPER_SCALE does for Whisper. Points (model's value, shown value), straight lines between.
@@ -121,18 +124,45 @@ def _load_cuda_libraries():
             pass
 
 
-def create_session(path, device="auto", cpu_threads=None):
+@functools.lru_cache(maxsize=1)
+def webgpu_devices():
+    """The video cards ONNX Runtime's WebGPU plugin finds. Empty without the package (Windows
+    and Docker do not install it), without a card, or when the plugin does not load."""
+    try:
+        import onnxruntime_ep_webgpu
+        ort.register_execution_provider_library("webgpu", onnxruntime_ep_webgpu.get_library_path())
+        return [device for device in ort.get_ep_devices()
+                if device.ep_name == WEBGPU and device.device.type == ort.OrtHardwareDeviceType.GPU]
+    except Exception:  # no package, an older ONNX Runtime, or no Vulkan loader
+        return []
+
+
+def _has_own_memory(card):
+    return dict(card.device.metadata).get("Discrete") == "1"
+
+
+def gpu_providers(device="gpu"):
+    """The GPU providers this installation can try, best first. On "auto" WebGPU counts only
+    with a separate card: on an integrated one GigaAM is slower than on the processor
+    (Radeon 780M 8.5 s, Ryzen 7840HS about 6 s, RTX 4070 1.7 s for 300 s of speech, 2026-12-25)."""
+    available = set(ort.get_available_providers())  # does not list plugins
+    cards = webgpu_devices()
+    if any(map(_has_own_memory, cards)) or (cards and device == "gpu"):
+        available.add(WEBGPU)
+    return [name for name in GPU_PROVIDERS if name in available]
+
+
+def create_session(path, device="auto", cpu_threads=None, webgpu=True):
     """Open an ONNX model on the requested device.
 
     device: "auto" (GPU when one works, else CPU), "gpu" or "cpu".
     Returns (session, provider name). On "auto" a failing GPU falls back to CPU.
+    webgpu=False: a model that gains nothing on WebGPU runs on the CPU where that is the only
+    GPU provider, also on "gpu".
     """
-    options = ort.SessionOptions()
-    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    options.intra_op_num_threads = cpu_threads or default_cpu_threads()
-    options.log_severity_level = 3  # hide the harmless "Memcpy nodes added" warnings
-    available = ort.get_available_providers()
-    gpu = [name for name in GPU_PROVIDERS if name in available]
+    gpu = [] if device == "cpu" else gpu_providers(device)
+    if not webgpu and gpu == [WEBGPU]:
+        device, gpu = "cpu", []
     if device == "gpu" and not gpu:
         raise RuntimeError("No GPU provider in this build of ONNX Runtime. Choose CPU.")
     attempts = gpu if device in ("auto", "gpu") else []
@@ -140,16 +170,29 @@ def create_session(path, device="auto", cpu_threads=None):
         _load_cuda_libraries()
     for provider in attempts:
         try:
-            session = ort.InferenceSession(str(path), _gpu_options(options, provider),
-                                           providers=[_provider_entry(provider), "CPUExecutionProvider"])
+            options = _gpu_options(_session_options(cpu_threads), provider)
+            if provider == WEBGPU:  # a plugin is chosen by its device; the CPU provider is added by itself
+                session = ort.InferenceSession(str(path), options)
+            else:
+                session = ort.InferenceSession(str(path), options,
+                                               providers=[_provider_entry(provider), "CPUExecutionProvider"])
         except Exception:
             if device == "gpu":
                 raise
             continue
         if session.get_providers()[0] == provider:
             return session, provider
-    session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    session = ort.InferenceSession(str(path), _session_options(cpu_threads), providers=["CPUExecutionProvider"])
     return session, "CPUExecutionProvider"
+
+
+def _session_options(cpu_threads):
+    """New for every attempt: a failed GPU attempt must not leave its settings in the CPU one."""
+    options = ort.SessionOptions()
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    options.intra_op_num_threads = cpu_threads or default_cpu_threads()
+    options.log_severity_level = 3  # hide the harmless "Memcpy nodes added" warnings
+    return options
 
 
 def _provider_entry(provider):
@@ -165,6 +208,10 @@ def _gpu_options(options, provider):
         # Required by the DirectML provider.
         options.enable_mem_pattern = False
         options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    elif provider == WEBGPU:
+        # The plugin takes one device and picks the card itself, by this preference: the
+        # separate one before the integrated one.
+        options.add_provider_for_devices(webgpu_devices()[:1], {"powerPreference": "high-performance"})
     return options
 
 
@@ -272,6 +319,9 @@ class AsrModel:
                 raise RuntimeError(f"Model file is missing or damaged: {path}")
         self.vocab = json.loads((folder / "vocab.json").read_text(encoding="utf-8"))
         self.session, self.provider = create_session(folder / "encoder.onnx", device, cpu_threads)
+        self._cpu_fallback = None
+        if device == "auto" and self.provider == WEBGPU:
+            self._cpu_fallback = lambda: create_session(folder / "encoder.onnx", "cpu", cpu_threads)
         self.head = RnntHead(folder / "head.npz", self.blank_id) if self.kind == "rnnt" else None
         self.groups = letter_groups(self.vocab, self.blank_id)
 
@@ -293,6 +343,8 @@ class AsrModel:
 
         Returns one (frames, dim) array per piece (CTC: log-probabilities).
         should_cancel is not used: one encoder call takes well under a second.
+        On "auto" a WebGPU card that fails (most likely its memory is full: a batch needs up to
+        about 5 GB) hands over to the CPU for the rest of this model's life.
         """
         longest = max(len(piece) for piece in pieces)
         batch = np.zeros((len(pieces), longest), dtype=np.float32)
@@ -300,7 +352,15 @@ class AsrModel:
         for row, piece in enumerate(pieces):
             batch[row, :len(piece)] = piece
             lengths[row] = len(piece)
-        output, output_lengths = self.session.run(None, {"wav": batch, "wav_len": lengths})
+        try:
+            output, output_lengths = self.session.run(None, {"wav": batch, "wav_len": lengths})
+        except Exception:
+            if self._cpu_fallback is None:
+                raise
+            self.session = None  # free the card's memory first
+            self.session, self.provider = self._cpu_fallback()
+            self._cpu_fallback = None
+            return [self.encode([piece])[0] for piece in pieces]
         return [np.ascontiguousarray(output[row, :output_lengths[row]], dtype=np.float32)
                 for row in range(len(pieces))]
 

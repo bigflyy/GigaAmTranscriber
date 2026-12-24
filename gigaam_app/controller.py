@@ -40,6 +40,7 @@ FILE_DIALOG_TYPES = ("Аудио и видео (" + ";".join("*" + suffix for su
 
 DEVICES = (("Auto", "Авто"), ("GPU", "Видеокарта"), ("CPU", "Процессор"))
 DEVICE_NAMES = {"GPU (DirectML)": "видеокарта (DirectML)", "GPU (CUDA)": "видеокарта (CUDA)",
+                "GPU (WebGPU)": "видеокарта (WebGPU)",
                 "GPU (Vulkan)": "видеокарта (Vulkan)", "CPU": "процессор",
                 "CPU (faster-whisper)": "процессор, faster-whisper"}
 FORMAT_LABELS = {"txt": "TXT", "timestamps": "TXT с таймкодами", "md": "Markdown (разделы по времени)",

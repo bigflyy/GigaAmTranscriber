@@ -79,8 +79,12 @@ class SpeakerModel:
 
     def __init__(self, folder, device="auto", cpu_threads=None):
         folder = Path(folder)
-        self.segmentation, self.segmentation_provider = create_session(folder / "segmentation.onnx", device, cpu_threads)
-        self.embedding, self.provider = create_session(folder / "embedding.onnx", device, cpu_threads)
+        # Not on WebGPU (Linux): the voice prints take more than 8 GB of video memory there in
+        # batches of 32, and in batches of 8 it is no faster than the CPU (16.5 s against 17.9 s
+        # for 300 s of speech, the same turns; RTX 4070, 2026-12-25).
+        self.segmentation, self.segmentation_provider = create_session(
+            folder / "segmentation.onnx", device, cpu_threads, webgpu=False)
+        self.embedding, self.provider = create_session(folder / "embedding.onnx", device, cpu_threads, webgpu=False)
         config = json.loads((folder / "speakers.json").read_text(encoding="utf-8"))
         grid = config["frames"]
         self.frame_start, self.frame_duration, self.frame_step = grid["start"], grid["duration"], grid["step"]

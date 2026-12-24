@@ -26,8 +26,10 @@ download (one folder per app, `windows/` and `linux/`), and at the sources below
 - **Silero VAD 6.2.1:** [upstream repository](https://github.com/snakers4/silero-vad), MIT.
   The unchanged model runs inside an ONNX loop made by `tools/make_silero_scan.py`.
   The speech-region logic in `gigaam_app/vad.py` is ported from silero-vad.
-- **ONNX Runtime 1.23.0:** [Microsoft](https://github.com/microsoft/onnxruntime), MIT,
+- **ONNX Runtime 1.23.0 (Windows), 1.32.0 (Linux):** [Microsoft](https://github.com/microsoft/onnxruntime), MIT,
   with the third-party notices in `licenses/onnxruntime/ThirdPartyNotices.txt`.
+- **ONNX Runtime WebGPU plugin 0.6.0:** [Microsoft](https://pypi.org/project/onnxruntime-ep-webgpu/), MIT,
+  with the third-party notices (Dawn and others) in `licenses/onnxruntime-ep-webgpu`. Linux only.
 - **DirectML 1.15.4 (`DirectML.dll`):** Microsoft DirectML redistributable, shipped inside the
   `onnxruntime-directml` package, under the
   [Microsoft Software License Terms](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License)

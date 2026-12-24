@@ -30,8 +30,8 @@ gigaam-cli - командная строка, например:
     ./gigaam-cli --download RNNT    (скачать GigaAM v3 RNNT, затем --model RNNT)
 Полный список параметров: ./gigaam-cli --help
 
-Распознавание идёт на процессоре (видеокарты NVIDIA в Linux-версии пока нет;
-для них есть Docker-образ с CUDA, см. DOCKER.md в репозитории).
+Распознавание идёт на отдельной видеокарте через Vulkan (нужен её обычный драйвер),
+а если её нет - на процессоре. CUDA не нужна. Говорящих программа ищет на процессоре.
 
 Содержимое папки
 ----------------
@@ -46,7 +46,8 @@ THIRD_PARTY_NOTICES.md       список компонентов и ссылки
 
 English
 -------
-Offline Russian speech recognition with GigaAM v4, on the CPU. Needs glibc 2.39+,
+Offline Russian speech recognition with GigaAM v4, on a separate video card
+(Vulkan) or the CPU. Needs glibc 2.39+,
 FFmpeg and, for the window, WebKitGTK 4.1 (Ubuntu/Debian: sudo apt install ffmpeg
 gir1.2-webkit2-4.1). Run ./GigaAmTranscriber for the window or ./gigaam-cli for the
 command line (./gigaam-cli --help). Licences of all bundled components are in licenses/.

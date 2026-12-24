@@ -127,11 +127,9 @@ def list_models():
 
 def list_devices():
     """Print what each engine can run on; exit code 1 if whisper.cpp cannot be loaded."""
-    import onnxruntime
-    from .asr import GPU_PROVIDERS, PROVIDER_NAMES
+    from .asr import PROVIDER_NAMES, gpu_providers
     from . import whisper_cpp
-    providers = [name for name in onnxruntime.get_available_providers()
-                 if name in GPU_PROVIDERS or name == "CPUExecutionProvider"]
+    providers = gpu_providers() + ["CPUExecutionProvider"]
     print("GigaAM (ONNX Runtime): " + ", ".join(PROVIDER_NAMES.get(name, name) for name in providers))
     try:
         library = whisper_cpp.Library.get()

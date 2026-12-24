@@ -11,7 +11,7 @@ and fits only that Python:
 The build machine needs python3-gi, gir1.2-webkit2-4.1, ffmpeg and xvfb (for the window
 smoke test). The built app needs from the target system: glibc 2.39 or newer (Ubuntu 24.04,
 Debian 13, Fedora 40 and later), GTK 3, WebKitGTK 4.1 with its GObject introspection
-files, and FFmpeg. Recognition runs on the CPU.
+files, and FFmpeg. Recognition runs on a video card with a Vulkan driver, else on the CPU.
 
 Steps:
 1. check the environment, the exported models (SHA-256 against model.json), the whisper.cpp
@@ -171,7 +171,7 @@ def collect_licences(app, gi_dir):
     ort_dir = Path(onnxruntime.__file__).parent
     for name in ("LICENSE", "ThirdPartyNotices.txt", "Privacy.md"):
         put(ort_dir / name, f"onnxruntime/{name}")
-    for package in ("numpy", "pyinstaller", "pywebview", "bottle", "typing_extensions"):
+    for package in ("onnxruntime-ep-webgpu", "numpy", "pyinstaller", "pywebview", "bottle", "typing_extensions"):
         found = distribution_licences(package)
         if not found:
             fail(f"no licence file found in the metadata of {package}")
@@ -332,7 +332,10 @@ def smoke_missing_webkit(app):
     """Without WebKitGTK the window program must say what to install and exit."""
     env = {**clean_env(), "GIGAAM_PRETEND_NO_WEBVIEW": "1"}
     env.pop("DISPLAY", None)  # no dialog program can open: the text goes to stderr only
-    env.pop("WAYLAND_DISPLAY", None)
+    # Without WAYLAND_DISPLAY a program still finds the user's desktop at its default place,
+    # $XDG_RUNTIME_DIR/wayland-0 (the box opened on the owner's screen, 2026-12-25).
+    for name in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+        env.pop(name, None)
     run = subprocess.run([str(app / APP_NAME)], capture_output=True, text=True, env=env, timeout=60)
     if run.returncode != 1 or "gir1.2-webkit2-4.1" not in run.stderr or "python3-gi" in run.stderr:
         fail(f"missing WebKitGTK message is wrong (exit {run.returncode}):\n{run.stderr}")

@@ -25,7 +25,8 @@ and about 25 s on the CPU; see [BENCHMARK.md](BENCHMARK.md).
   models and Whisper are downloads of 425-547 MB the first time one is chosen).
 - **Linux:** [`GigaAmTranscriber-v0.9.2-linux-x64.tar.gz`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
   (about 530 MB, 880 MB unpacked). Unpack it and run `./GigaAmTranscriber/GigaAmTranscriber`.
-  Recognition runs on the CPU. The system must have glibc 2.39 or newer (Ubuntu 24.04,
+  GigaAM and Whisper run on a separate video card (NVIDIA, AMD) through Vulkan, else on the CPU;
+  only the RTX 4070 was tested. The system must have glibc 2.39 or newer (Ubuntu 24.04,
   Debian 13, Fedora 40 and later), FFmpeg and, for the window, WebKitGTK 4.1:
   `sudo apt install ffmpeg gir1.2-webkit2-4.1` (Fedora:
   `sudo dnf install ffmpeg-free webkit2gtk4.1 gobject-introspection`).
@@ -294,7 +295,7 @@ python3 -m venv ~/.venvs/gigaam-build      # without --system-site-packages
 ```
 
 [packaging/GigaAmTranscriber-linux.spec](packaging/GigaAmTranscriber-linux.spec)
-bundles Python, numpy, ONNX Runtime (CPU), pywebview and PyGObject; GTK,
+bundles Python, numpy, ONNX Runtime (CPU, and its WebGPU plugin for video cards), pywebview and PyGObject; GTK,
 WebKitGTK, GObject introspection and FFmpeg come from the system. The script
 checks that every bundled library resolves, runs the command line on silence,
 on the `--speech` file and with Whisper on the CPU, checks the missing-WebKitGTK message, opens the window on
