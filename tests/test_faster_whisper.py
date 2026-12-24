@@ -9,6 +9,7 @@ model, so run it through the work queue.
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -395,9 +396,12 @@ def test_catalog_entry_is_found_by_key_but_not_in_the_model_list():
 
 
 def test_vendored_package_imports_without_av_or_huggingface_hub():
-    import gigaam_app.faster_whisper as vendored
-    assert vendored.__version__ == "1.2.1"
-    assert "av" not in sys.modules and "huggingface_hub" not in sys.modules
+    # In a new process: huggingface_hub 2 brings a pytest plugin, so pytest itself imports it.
+    code = ("import sys, gigaam_app.faster_whisper as vendored; "
+            "print(vendored.__version__, 'av' in sys.modules, 'huggingface_hub' in sys.modules)")
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         cwd=Path(__file__).resolve().parents[1])
+    assert run.stdout.split() == ["1.2.1", "False", "False"], run.stderr
 
 
 # ------------------------------------------------------------------ the real model
