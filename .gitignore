@@ -11,3 +11,6 @@ third_party/
 *-transcript.txt
 *-transcript-timestamps.txt
 gigaam-config.json
+# Working notes, kept outside this repository
+/HANDOFF.md
+/docs/

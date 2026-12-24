@@ -13,7 +13,7 @@ onnxconverter-common's float16 converter was tried first. It left the graph's ow
 Cast(to=float) nodes in fp32 and produced type errors or all-NaN output, so this
 script does the conversion explicitly, with casts only at region borders.
 
-Result on 2026-11-05 (RNNT, 2 h of audio, see HANDOFF.md): text not identical
+Result on 2026-11-05 (RNNT, 2 h of audio, see development notes): text not identical
 to fp32, so the app keeps fp32.
 """
 

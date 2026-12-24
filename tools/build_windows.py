@@ -354,7 +354,7 @@ def whisper_test_files(model_folder, audio, skip):
     """(model folder, audio) for the Whisper smoke test, or None when it is skipped.
 
     The build does not download the 574 MB model: it uses a downloaded model folder
-    (default: the test area build/whisper-test, see HANDOFF.md session 11)."""
+    (default: the test area build/whisper-test, see development notes session 11)."""
     if skip:
         print("Whisper smoke test skipped (--no-whisper-test)", flush=True)
         return None

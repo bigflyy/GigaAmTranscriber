@@ -3,7 +3,7 @@
 The Transcriber cuts the file into speech chunks with Silero VAD (up to about 25 s,
 inside Whisper's 30 s window) and hands them over one by one. Each chunk is
 recognised on its own by whisper_full: greedy decoding, nothing carried over from the
-chunk before. Measured on 2026-11-07 (HANDOFF.md, session 10): whole-file decoding
+chunk before. Measured on 2026-11-07 (development notes, session 10): whole-file decoding
 and beam search invented text and loops on a 45 min call; the chunks did not.
 
 A model folder holds model.json and the ggml file:

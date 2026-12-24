@@ -319,7 +319,6 @@ build stage and produces an image without PyTorch; see [DOCKER.md](DOCKER.md).
 | `tests/` | pytest suite |
 | `gigaam/` | upstream GigaAM PyTorch package (MIT), used only by the export tools |
 | `experiments/` | prototypes and profiling scripts behind the v0.2 design |
-| `docs/plans/` | work plans |
 
 ## Licences
 

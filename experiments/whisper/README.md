@@ -1,7 +1,7 @@
 # Whisper runtime test (plan 04 Stage A, measurement code, not the app)
 
 Scripts used on 2026-11-07 to choose how the app runs Whisper large-v3-turbo. Results and
-the decision are in HANDOFF.md (session 10). Run from the repository root with the dev venv
+the decision are in development notes (session 10). Run from the repository root with the dev venv
 (numpy, onnxruntime-directml); test files and models lived in `build/whisper-test/` (gitignored).
 
 | Script | Purpose |

@@ -442,7 +442,7 @@ class Context:
         language: a code such as 'ru', or None / 'auto' to detect it.
         prompt: text Whisper is told came before this piece (initial_prompt), such as
             the user's list of terms: it then spells those terms the same way. Measured
-            in HANDOFF session 14: it fixes the listed terms, but nearby Russian forms of
+            in development notes, session 14: it fixes the listed terms, but nearby Russian forms of
             English words may come out in Latin letters.
         Returns (language code, [Token]) with special tokens left out.
         """

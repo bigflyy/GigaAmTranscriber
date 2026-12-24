@@ -1,7 +1,7 @@
 # CPU runtimes for the suggestion search (plan 08 Stage A, measurement code, not the app)
 
 Scripts used on 2026-11-10 to compare how fast, and how well, other CPU runtimes read the pieces
-the app's suggestion search reads. Results: HANDOFF.md (session 24) and docs/plans/08-whisper-cpu.md.
+the app's suggestion search reads. Results: development notes (session 24).
 Data and models lived in `build/cpu-asr-test/` (gitignored): one folder per file with the pieces,
 `models/` (mobiuslabsgmbh/faster-whisper-large-v3-turbo, csukuangfj sherpa-onnx Parakeet TDT 0.6B v3
 int8, timurlexx LingoFlip int8w) and `readings/LABEL/FILE.json`.

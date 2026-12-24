@@ -1,7 +1,7 @@
 """Speaker labels (plan 07): who speaks when, on ONNX Runtime and numpy, no torch.
 
 A port of pyannote.audio 4's "community-1" speaker diarization, the pipeline the
-owner chose in session 18 (HANDOFF.md): on an unseen Russian set it put 0.3% of
+owner chose in session 18 (development notes): on an unseen Russian set it put 0.3% of
 the words under the wrong speaker and found the right number of speakers in
 every event. The models come from experiments/diarization/export_speaker_models.py:
 
@@ -107,7 +107,7 @@ class SpeakerModel:
 
         num_speakers: None to find the number, or the number the user knows.
         step: window step in seconds (a multiple of 10 ms); None = 1 s on a GPU, 2 s on
-        the CPU (half the work; the same results on the Russian test set, HANDOFF.md).
+        the CPU (half the work; the same results on the Russian test set, development notes).
         on_progress(done, total) is called after each batch; should_cancel() -> True
         stops at the next batch and returns a Diarization with cancelled=True.
         """

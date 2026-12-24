@@ -112,7 +112,7 @@ CATALOG = (
     ModelInfo("CTC", "v3_e2e_ctc", "GigaAM v3 CTC: Russian, punctuation and capitals",
               files=V3_CTC_FILES, base_url=MODELS_2_URL, title="GigaAM v3 CTC", label="GigaAM v3 CTC"),
     # Whisper large-v3-turbo, q5_0 (plan 04): 99 languages, writes English terms in
-    # Latin letters; about 2.5x slower than GigaAM on a GPU (HANDOFF.md, session 10).
+    # Latin letters; about 2.5x slower than GigaAM on a GPU (development notes, session 10).
     ModelInfo("Whisper", "whisper_large_v3_turbo_q5_0",
               "Whisper large-v3-turbo: 99 languages, English terms as written; slower than GigaAM",
               files=(RemoteFile("ggml-large-v3-turbo-q5_0.bin", 574_041_195,
@@ -141,7 +141,7 @@ SPEAKER_MODEL = ModelInfo(
 
 # Whisper large-v3-turbo for faster-whisper (CTranslate2), quantised to int8 (plan 08 C2):
 # about 1.6x faster than whisper.cpp q5_0 on the CPU one piece at a time, 2x in batches of
-# 8 (HANDOFF.md, session 24). Used only when Настройки choose it for Whisper on the
+# 8 (development notes, session 24). Used only when Настройки choose it for Whisper on the
 # processor; downloaded only then (owner 2026-11-11: "users dont have to download all the
 # models all at once"). The files are Zoont's ready-made conversion (MIT, made with
 # ct2-transformers-converter --quantization int8 from openai/whisper-large-v3-turbo),
