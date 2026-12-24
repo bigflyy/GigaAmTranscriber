@@ -38,7 +38,8 @@ gigaam-cli - командная строка, например:
 _internal/                   библиотеки программы (Python, ONNX Runtime, PyGObject)
 models/                      модель GigaAM v4 RNNT и модель поиска речи Silero VAD
 gigaam-config.example.json   пример настроек; переименуйте в gigaam-config.json,
-                             чтобы изменить параметры поиска речи
+                             чтобы изменить параметры поиска речи (после установки из .deb
+                             настройки лежат в ~/.config/gigaam-transcriber)
 licenses/                    лицензии всех компонентов
 THIRD_PARTY_NOTICES.md       список компонентов и ссылки на исходный код
 
