@@ -320,7 +320,7 @@ class AsrModel:
         self.vocab = json.loads((folder / "vocab.json").read_text(encoding="utf-8"))
         self.session, self.provider = create_session(folder / "encoder.onnx", device, cpu_threads)
         self._cpu_fallback = None
-        if device == "auto" and self.provider == WEBGPU:
+        if device == "auto" and self.provider in (WEBGPU, "DmlExecutionProvider"):
             self._cpu_fallback = lambda: create_session(folder / "encoder.onnx", "cpu", cpu_threads)
         self.head = RnntHead(folder / "head.npz", self.blank_id) if self.kind == "rnnt" else None
         self.groups = letter_groups(self.vocab, self.blank_id)
@@ -343,8 +343,9 @@ class AsrModel:
 
         Returns one (frames, dim) array per piece (CTC: log-probabilities).
         should_cancel is not used: one encoder call takes well under a second.
-        On "auto" a WebGPU card that fails (most likely its memory is full: a batch needs up to
-        about 5 GB) hands over to the CPU for the rest of this model's life.
+        On "auto" a card that fails hands over to the CPU for the rest of this model's life:
+        its memory is full (a batch needs up to about 5 GB), or it is too weak and Windows resets
+        its driver (Radeon R5 M330, DirectML error 887A0006, 2026-12-25).
         """
         longest = max(len(piece) for piece in pieces)
         batch = np.zeros((len(pieces), longest), dtype=np.float32)
@@ -354,6 +355,10 @@ class AsrModel:
             lengths[row] = len(piece)
         try:
             output, output_lengths = self.session.run(None, {"wav": batch, "wav_len": lengths})
+            # A card whose driver was reset can answer with zeros instead of an error: 8 chunks came
+            # back as no frames at all, and only the next call failed (Radeon R5 M330, DirectML).
+            if self.on_gpu and (np.any(output_lengths[lengths > 0] <= 0) or not np.any(output)):
+                raise RuntimeError("the video card returned an empty result (its driver may have been reset)")
         except Exception:
             if self._cpu_fallback is None:
                 raise

@@ -2,6 +2,7 @@
 
 Stand-ins for ONNX Runtime: no video card and no plugin package are needed.
 """
+import json
 import sys
 from types import SimpleNamespace
 
@@ -119,6 +120,43 @@ def test_a_card_that_fails_in_a_file_hands_over_to_the_processor():
     assert made.device_label == "CPU" and not made.joins_chunks
     made.encode(pieces[:1])  # stays on the processor
     assert processor.batches == [1, 1, 1]
+
+
+@pytest.mark.parametrize("device, provider, hands_over", [
+    ("auto", asr.WEBGPU, True), ("auto", "DmlExecutionProvider", True), ("gpu", "DmlExecutionProvider", False),
+    ("auto", CPU, False)])
+def test_only_auto_on_a_card_gets_the_processor_as_a_way_out(monkeypatch, tmp_path, device, provider, hands_over):
+    (tmp_path / "vocab.json").write_text("[]")
+    (tmp_path / "model.json").write_text(json.dumps(
+        {"name": "x", "type": "ctc", "frame_seconds": 0.04, "blank_id": 0, "files": {}}))
+    monkeypatch.setattr(asr, "create_session", lambda path, wanted, threads: (wanted, CPU if wanted == "cpu" else provider))
+    monkeypatch.setattr(asr, "letter_groups", lambda vocab, blank: None)
+    made = asr.AsrModel(tmp_path, device=device)
+    assert (made._cpu_fallback is not None) == hands_over
+    if hands_over:
+        assert made._cpu_fallback() == ("cpu", CPU)
+
+
+class Empty:
+    """A card after a driver reset: no error, no frames."""
+
+    def run(self, _, inputs):
+        count = len(inputs["wav"])
+        return np.zeros((count, 4, 2), np.float32), np.zeros(count, np.int64)
+
+
+def test_an_empty_answer_of_the_card_is_read_again_on_the_processor():
+    made = model(lambda: (Encoder(), CPU))
+    made.session = Empty()
+    assert [float(features[0, 0]) for features in made.encode([np.zeros(3, np.float32)])] == [3.0]
+    assert made.device_label == "CPU"
+
+
+def test_an_empty_answer_of_a_card_chosen_by_hand_is_an_error():
+    made = model(None)
+    made.session = Empty()
+    with pytest.raises(RuntimeError, match="empty result"):
+        made.encode([np.zeros(3, np.float32)])
 
 
 def test_a_card_chosen_by_hand_reports_its_error():
