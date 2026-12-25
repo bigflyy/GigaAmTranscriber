@@ -9,8 +9,6 @@ on:
         description: Make a draft release from the result
         type: boolean
         default: true
-  push:
-    branches: [release-ci]
 
 permissions:
   contents: read

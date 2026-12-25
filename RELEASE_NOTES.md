@@ -1,6 +1,6 @@
 # GigaAM Transcriber v0.10.0
 
-**On Linux, GigaAM now runs on the video card.** The Windows app gets one fix. The notes of
+**On Linux, GigaAM now runs on the video card.** The Windows app gets two fixes. The notes of
 v0.9 follow.
 
 - **An installer for Ubuntu.** Download `GigaAmTranscriber-v0.10.0-ubuntu-x64.deb` and open it: FFmpeg and
