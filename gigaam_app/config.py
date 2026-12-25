@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
 
 from .catalog import ALIASES
@@ -79,9 +80,17 @@ class Settings:
 
 
 def default_path():
-    """gigaam-config.json beside the app; GIGAAM_CONFIG names another file (tests)."""
+    """gigaam-config.json beside the app; GIGAAM_CONFIG names another file (tests).
+
+    On Linux an app installed from the .deb lies in /opt, where a user cannot write:
+    the settings then go to the user's own ~/.config/gigaam-transcriber."""
     override = os.environ.get("GIGAAM_CONFIG")
-    return Path(override) if override else app_dir() / CONFIG_NAME
+    if override:
+        return Path(override)
+    if sys.platform != "win32" and not os.access(app_dir(), os.W_OK):
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        return base / "gigaam-transcriber" / CONFIG_NAME
+    return app_dir() / CONFIG_NAME
 
 
 def parse(data):
@@ -191,6 +200,8 @@ def load(path=None):
 
 def save(settings, path=None):
     path = Path(path) if path else default_path()
+    if path == default_path():
+        path.parent.mkdir(parents=True, exist_ok=True)  # ~/.config/gigaam-transcriber on the first save
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:

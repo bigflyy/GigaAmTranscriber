@@ -61,6 +61,34 @@ GOMP_COPYRIGHT = Path("/usr/share/doc/libgomp1/copyright")
 GPL3 = Path("/usr/share/common-licenses/GPL-3")
 
 SYSTEM_GI = Path("/usr/lib/python3/dist-packages/gi")
+DEB_CONTROL = """\
+Package: gigaam-transcriber
+Version: {version}
+Architecture: amd64
+Section: sound
+Priority: optional
+Installed-Size: {size}
+Maintainer: bigflyy <bigflyy@users.noreply.github.com>
+Homepage: https://github.com/bigflyy/GigaAmTranscriber
+Depends: libc6 (>= 2.39), ffmpeg, gir1.2-webkit2-4.1, libgirepository-1.0-1
+Recommends: libvulkan1, mesa-vulkan-drivers
+Description: Offline Russian speech to text for audio and video files
+ Transcribes recordings with GigaAM v4 on the video card (Vulkan) or the
+ processor, without the internet. Saves text, timestamps and subtitles.
+"""
+DEB_DESKTOP = f"""\
+[Desktop Entry]
+Type=Application
+Name=GigaAM Transcriber
+Comment=Offline Russian speech to text for audio and video files
+Comment[ru]=Расшифровка русской речи из аудио и видео без интернета
+Exec=/opt/{APP_NAME}/{APP_NAME} %F
+Icon=gigaam-transcriber
+Terminal=false
+Categories=AudioVideo;Audio;
+MimeType=audio/mpeg;audio/mp4;audio/x-wav;audio/ogg;audio/flac;video/mp4;video/x-matroska;video/webm;
+StartupWMClass={APP_NAME}
+"""
 TITLE_START = "GigaAM - "
 
 
@@ -402,6 +430,44 @@ def make_tarball(app, release):
     print(f"  {name}: {size / 1024 ** 2:.1f} MiB", flush=True)
 
 
+def make_deb(app, release):
+    """GigaAmTranscriber-v<version>-ubuntu-x64.deb: the same app folder in /opt, a menu entry and the
+    gigaam-cli command. Its dependencies make the system install FFmpeg and WebKitGTK by itself."""
+    name = f"{APP_NAME}-v{__version__}-ubuntu-x64.deb"
+    icon = ROOT / "gigaam_app" / "icons" / "gigaam.png"
+    with tempfile.TemporaryDirectory(dir=release) as temporary:
+        root = Path(temporary) / "root"
+        target = root / "opt" / APP_NAME
+        shutil.copytree(app, target)
+        for path in [target, *target.rglob("*")]:
+            if not path.is_symlink():
+                program = path.parent == target and path.name in (APP_NAME, "gigaam-cli")
+                path.chmod(0o755 if path.is_dir() or program else 0o644)
+        files = {
+            "DEBIAN/control": DEB_CONTROL.format(version=__version__, size=folder_size(app) // 1024),
+            f"usr/share/applications/{APP_NAME}.desktop": DEB_DESKTOP,
+            "usr/share/doc/gigaam-transcriber/copyright":
+                f"MIT licence. Licences of every bundled component: /opt/{APP_NAME}/licenses\n",
+        }
+        for relative, text in files.items():
+            (root / relative).parent.mkdir(parents=True, exist_ok=True)
+            (root / relative).write_text(text, encoding="utf-8", newline="\n")
+        icons = root / "usr" / "share" / "pixmaps"
+        icons.mkdir(parents=True)
+        shutil.copyfile(icon, icons / "gigaam-transcriber.png")
+        commands = root / "usr" / "bin"
+        commands.mkdir(parents=True)
+        (commands / "gigaam-cli").symlink_to(f"/opt/{APP_NAME}/gigaam-cli")
+        for path in [root, *(root / "DEBIAN").rglob("*"), root / "DEBIAN", *(root / "usr").rglob("*"),
+                     root / "usr", root / "opt"]:
+            if not path.is_symlink():
+                path.chmod(0o755 if path.is_dir() else 0o644)
+        subprocess.run(["dpkg-deb", "--root-owner-group", "-Zzstd", "-z10", "--build", str(root),
+                        str(release / name)], check=True, stdout=subprocess.DEVNULL)
+    update_sums(release, name)
+    print(f"  {name}: {(release / name).stat().st_size / 1024 ** 2:.1f} MiB", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--models", type=Path, default=ROOT / "models", help="exported models (default: models/)")
@@ -443,6 +509,7 @@ def main():
         print("Release asset:", flush=True)
         release = (args.release or out / "release").expanduser().resolve()
         make_tarball(app, release)
+        make_deb(app, release)
         merge_licences(app, release)
     return 0
 

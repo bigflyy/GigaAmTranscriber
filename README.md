@@ -1,5 +1,7 @@
 # GigaAM Transcriber
 
+**English** | [Русский: программа для расшифровки аудио и видео в текст без интернета](README_ru.md)
+
 Offline transcription of Russian speech from audio and video files, with the
 [GigaAM v4](https://github.com/salute-developers/GigaAM) models (Russian and
 English; the GigaAM v3 models can be downloaded too). An app for
@@ -19,11 +21,14 @@ and about 25 s on the CPU; see [BENCHMARK.md](BENCHMARK.md).
 
 ## Downloads
 
-- **Windows:** [`GigaAmTranscriber-v0.9.2-windows-x64.zip`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+- **Windows:** [`GigaAmTranscriber-v0.10.0-windows-x64.zip`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
   (about 600 MB, 920 MB unpacked). Unzip it anywhere and run `GigaAmTranscriber.exe`.
   No Python, CUDA or FFmpeg is needed; GigaAM v4 RNNT is inside (GigaAM v4 CTC, the GigaAM v3
   models and Whisper are downloads of 425-547 MB the first time one is chosen).
-- **Linux:** [`GigaAmTranscriber-v0.9.2-linux-x64.tar.gz`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+- **Ubuntu 24.04 or later:** [`GigaAmTranscriber-v0.10.0-ubuntu-x64.deb`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+  (about 540 MB). Open it and press Install: it installs FFmpeg and WebKitGTK by itself and adds the
+  app to the menu and `gigaam-cli` to the command line.
+- **Other Linux:** [`GigaAmTranscriber-v0.10.0-linux-x64.tar.gz`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
   (about 530 MB, 880 MB unpacked). Unpack it and run `./GigaAmTranscriber/GigaAmTranscriber`.
   GigaAM and Whisper run on a separate video card (NVIDIA, AMD) through Vulkan, else on the CPU;
   only the RTX 4070 was tested. The system must have glibc 2.39 or newer (Ubuntu 24.04,
@@ -35,6 +40,8 @@ and about 25 s on the CPU; see [BENCHMARK.md](BENCHMARK.md).
 
 ## Using the app
 
+The app's window is in Russian; the command line is in English.
+
 Add files with **+ Добавить** or drag them (or a folder) onto the window. They
 are transcribed one at a time, in the order added: the list on the left shows
 which are done, running and waiting, and the right side shows the selected
@@ -44,7 +51,8 @@ scrolled, clicked or played anything in the file on screen. The text stays where
 is: when new lines arrive below, a **Новый текст** button takes you there, and the
 text keeps following the new lines while you stay at its end (scroll up and it stops).
 **Отмена** stops the running
-file and keeps the finished part. Each file names the model that recognised it
+file and keeps the finished part in files of its own (`name-transcript-partial.txt`), so a full
+transcript made earlier stays as it is. Each file names the model that recognised it
 in the line under its name (the list line says GigaAM v4 RNNT, GigaAM v3 RNNT, Whisper
 and so on), also after the
 settings choose another. The model loads in the background as soon as
@@ -120,7 +128,8 @@ recordings) and the longest line (25 s, also the most: GigaAM reads about 25 s a
 quotes out of both SRT files (capitals and hyphens inside words stay; the other files keep their
 punctuation).
 
-Settings are saved at once to `gigaam-config.json` beside the app (the command
+Settings are saved at once to `gigaam-config.json` beside the app, or in
+`~/.config/gigaam-transcriber` when the app was installed from the `.deb` (the command
 line reads the same file); **Сбросить настройки** goes back to the defaults. The window follows the system's light or dark theme.
 
 The window is a web page shown by Microsoft Edge WebView2, which Windows 10 and
@@ -299,10 +308,10 @@ bundles Python, numpy, ONNX Runtime (CPU, and its WebGPU plugin for video cards)
 WebKitGTK, GObject introspection and FFmpeg come from the system. The script
 checks that every bundled library resolves, runs the command line on silence,
 on the `--speech` file and with Whisper on the CPU, checks the missing-WebKitGTK message, opens the window on
-a private Xvfb display and lets it transcribe the file, then writes the tar.gz and
-`SHA256SUMS.txt`. For a release, build Windows first and pass
-`--release /mnt/c/<repo>/build/release`: the Linux licences then go into the same
-`THIRD_PARTY_LICENSES.zip` (folders `windows/` and `linux/`) and its line in `SHA256SUMS.txt`. When running from source on Linux, make the venv with
+a private Xvfb display and lets it transcribe the file, then writes the tar.gz, the `.deb` and
+`SHA256SUMS.txt`. Releases are built on
+GitHub ([release.yml](.github/workflows/release.yml), started by hand): both apps on clean
+machines, joined into a draft release by [tools/merge_release.py](tools/merge_release.py). When running from source on Linux, make the venv with
 `--system-site-packages` so it sees the system's `gi`.
 
 **Docker.** `docker build -t gigaam-transcriber:cpu .` exports the models in a

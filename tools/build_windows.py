@@ -584,6 +584,8 @@ def main():
     add_whisper_arguments(parser)
     args = parser.parse_args()
 
+    # A redirected output (GitHub's log) has a Western code page that cannot print Russian text.
+    sys.stdout.reconfigure(encoding="utf-8")
     check_environment()
     check_models(args.models)
     check_whisper_cpp()

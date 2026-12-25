@@ -1,6 +1,8 @@
 """Settings file: defaults, v0.1 files, validation and a save/load round trip."""
 
 import json
+import os
+import sys
 
 import pytest
 
@@ -151,3 +153,23 @@ def test_subtitles_without_punctuation_is_off_by_default_and_must_be_a_bool():
     assert config.parse({"subtitles_without_punctuation": True}).subtitles_without_punctuation is True
     with pytest.raises(ValueError, match="subtitles_without_punctuation"):
         config.parse({"subtitles_without_punctuation": "yes"})
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not hasattr(os, "geteuid") or os.geteuid() == 0,
+                    reason="Linux folder permissions, as an ordinary user")
+def test_app_in_a_read_only_folder_keeps_settings_in_the_users_folder(tmp_path, monkeypatch):
+    # The .deb puts the app in /opt, where only root can write.
+    app = tmp_path / "app"
+    app.mkdir()
+    monkeypatch.delenv("GIGAAM_CONFIG", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(config, "app_dir", lambda: app)
+    assert config.default_path() == app / config.CONFIG_NAME  # an unpacked archive stays portable
+    app.chmod(0o555)
+    try:
+        settings = config.Settings(device="CPU")
+        config.save(settings)
+        assert config.default_path() == tmp_path / "config" / "gigaam-transcriber" / config.CONFIG_NAME
+        assert config.load() == settings and not list(app.iterdir())
+    finally:
+        app.chmod(0o755)

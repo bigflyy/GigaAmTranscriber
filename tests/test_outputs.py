@@ -420,3 +420,15 @@ def test_without_speakers_a_line_cut_mid_sentence_joins_too():
     assert markdown_text(transcript, today=DAY).endswith(
         "## 00:29\n\nМеня зовут Соня. Мы показываем, могут Решить проблемы. Подкаст выходит.\n")
     assert timestamped_text(transcript).splitlines()[1] == "[00:54.900 - 00:56.100] Решить проблемы."
+
+
+def test_a_cancelled_run_leaves_the_full_transcript_alone(tmp_path):
+    source = tmp_path / "talk.mp4"
+    [full] = write_outputs(make_transcript(source), ["txt"])
+    text = full.read_bytes()
+    cancelled = make_transcript(source)
+    cancelled.cancelled, cancelled.segments = True, cancelled.segments[:1]
+    written = write_outputs(cancelled, ["txt", "timestamps", "srt_words"])
+    assert [path.name for path in written] == ["talk-transcript-partial.txt", "talk-transcript-partial-timestamps.txt",
+                                               "talk-transcript-partial-words.srt"]
+    assert full.read_bytes() == text and written[0].read_bytes() != text

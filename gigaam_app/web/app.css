@@ -286,7 +286,10 @@ button.small { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 7p
 .menu-sep { height: 1px; background: var(--line); margin: 4px 2px; }
 .menu-heading { padding: 6px 10px 2px 28px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 
-.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; user-select: none; }
+/* position: relative here and on .segmented label keeps the hidden input inside its own control.
+   Without it the input lay far down the page, and a click on it scrolled the whole window
+   (seen on Linux, 2026-12-25). */
+.switch { position: relative; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; user-select: none; }
 .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .switch .track { width: 34px; height: 20px; border-radius: 10px; background: var(--card-line); position: relative; transition: background 0.15s; }
 .switch .knob { position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--card); transition: left 0.15s; }
@@ -455,7 +458,7 @@ legend { font-size: 12px; font-weight: 600; color: var(--muted); text-transform:
 .sub-choice .choice-label { font-size: 13px; color: var(--text-2); }
 
 .segmented { display: inline-flex; border: 1px solid var(--card-line); border-radius: 10px; overflow: hidden; align-self: flex-start; }
-.segmented label { padding: 7px 14px; cursor: pointer; font-size: 13px; background: var(--card); border-right: 1px solid var(--card-line); }
+.segmented label { position: relative; padding: 7px 14px; cursor: pointer; font-size: 13px; background: var(--card); border-right: 1px solid var(--card-line); }
 .segmented label:last-child { border-right: none; }
 .segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .segmented label:has(input:checked) { background: var(--accent); color: var(--accent-text); font-weight: 600; }
