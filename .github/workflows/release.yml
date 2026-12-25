@@ -129,5 +129,6 @@ jobs:
       - name: Draft release
         run: |
           version="$(python3 -c 'import re; print(re.search(r"__version__ = \"(.+?)\"", open("gigaam_app/__init__.py").read())[1])')"
+          sed '1{/^# /d}' RELEASE_NOTES.md > notes.md  # GitHub shows the title itself
           gh release create "v$version" release/* --draft --target "$GITHUB_SHA" \
-            --title "GigaAM Transcriber v$version" --notes-file RELEASE_NOTES.md
+            --title "GigaAM Transcriber v$version" --notes-file notes.md
