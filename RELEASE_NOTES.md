@@ -1,6 +1,33 @@
-# GigaAM Transcriber v0.9.2
+# GigaAM Transcriber v0.10.0
 
-One fix after v0.9.1. The notes of v0.9.1 and v0.9.0 follow.
+**On Linux, GigaAM now runs on the video card.** The Windows app gets one fix. The notes of
+v0.9 follow.
+
+- **An installer for Ubuntu.** Download `GigaAmTranscriber-v0.10.0-ubuntu-x64.deb` and open it: FFmpeg and
+  WebKitGTK are installed by themselves, and the app appears in the menu. For Ubuntu 24.04 and
+  later; the `.tar.gz` stays for other systems.
+- **About 4 times faster on Linux.** An 87-minute lecture takes 28.5 s on a laptop RTX 4070; five
+  minutes of it take 1.9 s instead of 7.3 s on the laptop's Ryzen 7 7840HS. The text is the same, word for word.
+- **No CUDA needed.** It uses Vulkan, which comes with the usual video card driver, through ONNX
+  Runtime's WebGPU plugin. The unpacked app is about 33 MB larger.
+- **Which cards:** **Авто** uses a separate video card. Only an NVIDIA RTX 4070 (laptop) was tested; other
+  NVIDIA, AMD and Intel cards should work, please report if yours does not. On integrated graphics
+  GigaAM was slower than on the processor, so **Авто** stays on the processor there.
+- **If the card fails** or its memory is full (GigaAM takes up to about 5 GB), **Авто** goes on with
+  the processor, also in the middle of a file.
+- **Suggestions from Whisper start by themselves on Linux too** after a file read on the card,
+  once Whisper is downloaded.
+- **Fixed: weak video cards on Windows.** When the card stops responding, **Авто** now goes on with the
+  processor. Before, the file failed, and in some cases a part of the text could be missing without a message.
+- **Fixed: a stopped file no longer replaces a full transcript.** After **Отмена** the finished part is
+  saved as `name-transcript-partial.txt`. Before, it overwrote the text of an earlier full run.
+- **Fixed: the page jumped up in the settings.** On Linux a click on a device or on the marks of doubtful
+  words could push the top of the window out of view and leave its lower half empty.
+- Speakers are still found on the processor on Linux: the card was no faster there.
+
+## New in v0.9.2
+
+One fix after v0.9.1.
 
 - **No more false "Windows заблокировал файлы программы" message at start.** When the app
   was unpacked from the downloaded zip with Explorer and started twice at once (for example a

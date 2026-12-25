@@ -51,7 +51,8 @@ scrolled, clicked or played anything in the file on screen. The text stays where
 is: when new lines arrive below, a **Новый текст** button takes you there, and the
 text keeps following the new lines while you stay at its end (scroll up and it stops).
 **Отмена** stops the running
-file and keeps the finished part. Each file names the model that recognised it
+file and keeps the finished part in files of its own (`name-transcript-partial.txt`), so a full
+transcript made earlier stays as it is. Each file names the model that recognised it
 in the line under its name (the list line says GigaAM v4 RNNT, GigaAM v3 RNNT, Whisper
 and so on), also after the
 settings choose another. The model loads in the background as soon as
