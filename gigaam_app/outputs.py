@@ -480,11 +480,13 @@ RENDERERS = {"txt": plain_text, "timestamps": timestamped_text, "md": markdown_t
              "srt_words": srt_words_text, "json": json_text, "llm": llm_text}
 
 
-def output_paths(source, formats, out_dir=None):
-    """Default names beside the source: name-transcript.txt, name-transcript-timestamps.txt, ..."""
+def output_paths(source, formats, out_dir=None, partial=False):
+    """Default names beside the source: name-transcript.txt, name-transcript-timestamps.txt, ...
+    partial (a cancelled file): name-transcript-partial.txt, ..., so that stopping a second run
+    never replaces the full transcript of the first (it happened to the owner, 2026-12-25)."""
     source = Path(source)
     folder = Path(out_dir) if out_dir else source.parent
-    stem = source.stem + "-transcript"
+    stem = source.stem + ("-transcript-partial" if partial else "-transcript")
     names = {"txt": stem + ".txt", "timestamps": stem + "-timestamps.txt",
              "md": stem + ".md", "srt": stem + ".srt", "srt_words": stem + "-words.srt",
              "json": stem + ".json", "llm": stem + "-llm.txt"}
@@ -507,7 +509,7 @@ def render(transcript, fmt, doubt_below=LLM_DOUBT_BELOW, subtitles_without_punct
 def write_outputs(transcript, formats=DEFAULT_FORMATS, out_dir=None, doubt_below=LLM_DOUBT_BELOW,
                   subtitles_without_punctuation=False):
     """Write the chosen formats atomically and return their paths (see render for the options)."""
-    paths = output_paths(transcript.source, formats, out_dir)
+    paths = output_paths(transcript.source, formats, out_dir, partial=transcript.cancelled)
     source = Path(transcript.source).resolve()
     for fmt, path in paths.items():
         if path.resolve() == source:
