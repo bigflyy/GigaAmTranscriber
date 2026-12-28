@@ -387,6 +387,36 @@ class Sender(threading.Thread):
                 return
 
 
+# ---------------------------------------------------------------------- proxy
+
+def ignore_system_proxy(window):
+    """Linux: the window connects directly, whatever proxy the system has. Call before webview.start.
+
+    The page's only connection is to the app's own sound server on 127.0.0.1. WebKitGTK sends
+    even that through the system proxy unless the proxy's skip list covers it, and VPN programs
+    write the list in forms GNOME does not understand (FlClash: "127.*"), so the proxy answered
+    502 and nothing played. WebView2 (Chromium) never uses a proxy for 127.0.0.1. Downloads
+    are made by Python, not by the page, so they are not affected.
+    """
+    if sys.platform == "win32":
+        return
+
+    def on_before_show():  # the web view exists, the page is not loaded yet
+        from gi.repository import GLib, WebKit2
+        from webview.platforms.gtk import BrowserView
+
+        def apply():
+            view = BrowserView.instances.get(window.uid)
+            if view is not None:
+                view.webview.get_website_data_manager().set_network_proxy_settings(
+                    WebKit2.NetworkProxyMode.NO_PROXY, None)
+            return False  # run once
+
+        GLib.idle_add(apply)  # pywebview calls handlers on a thread; WebKit belongs to GTK's
+
+    window.events.before_show += on_before_show
+
+
 # ---------------------------------------------------------------------- main
 
 def main(argv=None, scenario=None):
@@ -425,6 +455,7 @@ def main(argv=None, scenario=None):
         background_color=BACKGROUND[theme], text_select=True,
         **({"x": -6000, "y": -6000, "focus": False} if offscreen else {}))
     api._window = window
+    ignore_system_proxy(window)
     sender = Sender(window, outbox)
 
     def on_drop(event):

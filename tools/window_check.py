@@ -7,7 +7,8 @@ evaluate_js; the clipboard is never touched (copy is covered by the tests).
 
     python tools/window_check.py LONG_AUDIO SHORT_AUDIO --out FOLDER
 
-LONG_AUDIO should take several seconds to transcribe (it is cancelled midway),
+LONG_AUDIO should take several seconds to transcribe (it is cancelled midway; on a video card
+about 15 minutes of speech: a file that is done too early closes the window at the close question),
 SHORT_AUDIO is transcribed twice. Transcripts are written beside both files, so
 pass copies. A downloadable test model is served from a local HTTP server to
 show the download dialog; its download folder is a temporary folder.
@@ -873,11 +874,17 @@ def player_steps(js, control, item, shoot):
     wait(lambda: js("filePlayer.paused"), 5, "Space pauses")
     js("$('audio-volume').value = 40; $('audio-volume').dispatchEvent(new Event('input'));"
        " $('audio-volume').dispatchEvent(new Event('change'))")
-    check("volume slider", abs(js("filePlayer.volume") - 0.4) < 0.01, js("filePlayer.volume"))
+    check("volume slider stays where it was put", js("$('audio-volume').value") == "40", js("$('audio-volume').value"))
     wait(lambda: '"player_volume": 0.4' in settings_text(), 5, "volume saved")
     js("$('audio-mute').click()")
     check("mute button", js("filePlayer.muted"))
     js("$('audio-mute').click(); filePlayer.muted = true")  # back on, and silent for the rest of the test
+    # Set while paused; WebKitGTK dropped it, so the next play was at the old level.
+    js("$('audio-play').click()")
+    wait(lambda: abs(js("filePlayer.volume") - 0.4) < 0.01, 5, "volume in use")
+    check("a volume set while paused is used by the next play", abs(js("filePlayer.volume") - 0.4) < 0.01,
+          js("filePlayer.volume"))
+    js("filePlayer.pause()")
     js("$('audio-seek').value = 500; $('audio-seek').dispatchEvent(new Event('change'))")
     wait(lambda: abs(js("filePlayer.currentTime - filePlayer.duration / 2")) < 0.3, 5, "seek")
     check("seek bar moves the position", abs(js("filePlayer.currentTime - filePlayer.duration / 2")) < 0.3,
@@ -1197,7 +1204,7 @@ def main():
         check("closing after the question stops the file", control.worker.cancel.is_set())
         # The window waits for the worker, so the text found before closing is on disk.
         check("text found before closing is saved",
-              args.long_audio.with_name(args.long_audio.stem + "-transcript.txt").is_file())
+              args.long_audio.with_name(args.long_audio.stem + "-transcript-partial.txt").is_file())
     failed = [name for name, ok in results if not ok]
     print(f"{len(results) - len(failed)} passed, {len(failed)} failed")
     return 1 if failed or not results else 0

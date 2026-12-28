@@ -1701,7 +1701,7 @@ function renderSettings() {
   const style = settings.doubt_style || 'underline';
   for (const input of document.querySelectorAll('input[name="doubt-style"]')) input.checked = input.value === style;
   applyDoubts(settings.doubt_marks !== false, style);
-  if (typeof settings.player_volume === 'number') { filePlayer.volume = settings.player_volume; showVolume(); }
+  if (typeof settings.player_volume === 'number') setVolume(settings.player_volume);
   $('doubt-light').value = Math.round((settings.doubt_light || 0.97) * 100);
   $('doubt-strong').value = Math.round((settings.doubt_strong || 0.80) * 100);
   $('suggest').value = settings.suggest || 'gpu';
@@ -2174,26 +2174,36 @@ $('audio-seek').addEventListener('change', async () => {
 });
 $('audio-speed').addEventListener('change', () => { filePlayer.playbackRate = Number($('audio-speed').value); });
 
+// The chosen level is kept here: WebKitGTK drops a level set while paused and reports a new one
+// late, so filePlayer.volume can still be the old level. It is set again when the sound starts.
+let volume = 1;
+
+function setVolume(level) {
+  volume = level;
+  filePlayer.volume = level;
+  showVolume();
+}
+
+for (const sound of [filePlayer, player]) sound.addEventListener('playing', () => { sound.volume = volume; });
+
 function showVolume() {
   // The speaker shows muted or the level; the slider shows 0 while muted.
-  const silent = filePlayer.muted || filePlayer.volume === 0;
-  $('audio-mute').innerHTML = silent ? '&#128263;' : filePlayer.volume < 0.5 ? '&#128265;' : '&#128266;';
+  const silent = filePlayer.muted || volume === 0;
+  $('audio-mute').innerHTML = silent ? '&#128263;' : volume < 0.5 ? '&#128265;' : '&#128266;';
   $('audio-mute').title = filePlayer.muted ? 'Включить звук' : 'Выключить звук';
   $('audio-mute').setAttribute('aria-label', $('audio-mute').title);
-  $('audio-volume').value = filePlayer.muted ? 0 : Math.round(filePlayer.volume * 100);
+  $('audio-volume').value = filePlayer.muted ? 0 : Math.round(volume * 100);
 }
 
 $('audio-volume').addEventListener('input', () => {
-  filePlayer.volume = Number($('audio-volume').value) / 100;
   filePlayer.muted = false;
-  showVolume();
+  setVolume(Number($('audio-volume').value) / 100);
 });
 // The level is kept for the next start (Settings.player_volume); muting is not.
-$('audio-volume').addEventListener('change', () => call('set_settings', { player_volume: filePlayer.volume }));
+$('audio-volume').addEventListener('change', () => call('set_settings', { player_volume: volume }));
 $('audio-mute').addEventListener('click', () => {
   filePlayer.muted = !filePlayer.muted;
-  if (!filePlayer.muted && filePlayer.volume === 0) filePlayer.volume = 1;
-  showVolume();
+  setVolume(!filePlayer.muted && volume === 0 ? 1 : volume);
 });
 for (const kind of ['wheel', 'touchmove']) {
   $('text').addEventListener(kind, () => { readerScrolled = Date.now(); }, { passive: true });
