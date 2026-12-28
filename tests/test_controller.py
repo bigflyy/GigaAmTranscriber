@@ -4,6 +4,7 @@ import copy
 import json
 from pathlib import Path
 import queue
+import random
 import threading
 import time
 from urllib.request import urlopen
@@ -1714,6 +1715,21 @@ def test_the_view_lists_the_speakers_with_their_share_of_the_speech(spoken, app)
     assert view["list"] == [{"index": 0, "name": "Говорящий 1", "share": 80},
                             {"index": 1, "name": "Говорящий 2", "share": 20}]
     assert view["found"] == 2 and view["error"] is False
+
+
+@pytest.mark.parametrize("amounts, expected", [
+    ([1269, 442, 1274], [42, 15, 43]), ([1, 1, 1], [34, 33, 33]), ([5], [100]), ([], []),
+    ([1000, 1, 1, 1], [97, 1, 1, 1]), ([500, 499, 1], [50, 49, 1])])
+def test_the_shares_add_up_to_100(amounts, expected):
+    assert controller_module.whole_shares(amounts) == expected
+
+
+def test_the_shares_of_any_speakers_add_up_to_100():
+    rng = random.Random(1)
+    for _ in range(500):
+        amounts = [rng.uniform(0.01, 10 ** rng.uniform(-1, 4)) for _ in range(rng.randint(1, controller_module.MAX_SPEAKERS))]
+        shares = controller_module.whole_shares(amounts)
+        assert sum(shares) == 100 and min(shares) >= 1
 
 
 def test_words_go_to_another_speaker_or_a_new_one(spoken, app):

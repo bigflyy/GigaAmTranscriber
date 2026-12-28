@@ -76,7 +76,8 @@ def test_api_exposes_only_page_methods():
                       "open_output", "create_output", "set_subtitles_without_punctuation", "show_folder", "set_settings", "reset_settings",
                       "download", "decline_download", "cancel_download", "close_anyway", "clip", "audio", "reread", "apply_fix",
                       "find_suggestions", "take_suggestion", "leave_suggestion", "cancel_suggestions",
-                      "find_speakers", "cancel_speakers", "rename_speaker", "set_words_speaker", "merge_speakers"}
+                      "find_speakers", "cancel_speakers", "rename_speaker", "set_words_speaker", "merge_speakers",
+                      "undo", "redo", "voice"}
     api = window.Api(controller=object())
     assert all(name.startswith("_") for name in vars(api))
 

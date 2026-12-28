@@ -12,6 +12,7 @@ is downloaded first, after the user agrees.
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 import itertools
 import os
@@ -32,6 +33,8 @@ from .engine import DEFAULT_MODEL, MODELS, Transcript
 from .history import Entry, new_key
 from .outputs import FORMATS, SUBTITLE_FORMATS, llm_text, plain_text, timestamped_text, write_outputs
 from .paths import downloads_dir, ffmpeg_executable
+from .undo import Snapshot, UndoStack
+from .voices import phrases
 
 MEDIA_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".opus", ".flac", ".aac", ".wma", ".mp4", ".mkv",
                   ".mov", ".avi", ".webm"}
@@ -131,6 +134,23 @@ def speakers_text(number):
     return f"{number} {word}"
 
 
+def whole_shares(amounts):
+    """Per cent of each amount as whole numbers of at least 1 that add up to 100 (owner
+    2026-12-28: 43, 15 and 43 made 101). Rounded down, then the largest remainders get the rest."""
+    if not amounts:
+        return []
+    total = sum(amounts)
+    exact = [100 * amount / total for amount in amounts]
+    shares = [max(1, int(value)) for value in exact]
+    while sum(shares) != 100:
+        step = 1 if sum(shares) < 100 else -1
+        # Up: the one furthest below its exact value. Down (many tiny ones got 1): the furthest above
+        # among those that can give one.
+        able = [i for i in range(len(shares)) if step > 0 or shares[i] > 1]
+        shares[max(able, key=lambda i: step * (exact[i] - shares[i]))] += step
+    return shares
+
+
 def size_text(size):
     megabytes = size / 1024 ** 2
     return f"{megabytes / 1024:.1f} ГБ" if megabytes >= 1024 else f"{megabytes:.0f} МБ"
@@ -225,6 +245,7 @@ class QueuedFile:
     saved_at: float = 0.0        # when it was first remembered (keeps its place in the list)
     model: str = ""              # model key ("RNNT", "Whisper") that recognises or recognised it
     edits: int = 0               # how many times its text was changed in the window (plan 03, 06)
+    changes: UndoStack = field(default_factory=UndoStack)  # for undo and redo, not kept after closing
     speaker_error: str = ""      # why the last speaker search failed (plan 07), shown under the text
 
 
@@ -352,6 +373,8 @@ class Controller:
             "can_retry": item.state in (DONE, CANCELLED, FAILED), "can_remove": item.state != RUNNING,
             "suggest": self._suggest_view(item),
             "speakers": self._speakers_view(item),
+            "undo": item.changes.made[-1].what if item.changes.made else None,
+            "redo": item.changes.taken_back[-1].what if item.changes.taken_back else None,
         }
 
     def _model_name(self, item):
@@ -649,17 +672,14 @@ class Controller:
             item = self._find(file_id)
             if item is None or item.result is None or not item.result.segments or fmt not in FORMATS:
                 return False
-            result = item.result
-            doubt_below = self.settings.doubt_light
-            plain_subtitles = self.settings.subtitles_without_punctuation
-        try:
-            written = write_outputs(result, [fmt], doubt_below=doubt_below,
-                                    subtitles_without_punctuation=plain_subtitles)
-        except (OSError, ValueError) as error:
-            with self.lock:
+            # Written under the lock, as in _write_again: a change made meanwhile (an undo) would
+            # not reach this file, because it is not in item.written yet.
+            try:
+                written = write_outputs(item.result, [fmt], doubt_below=self.settings.doubt_light,
+                                        subtitles_without_punctuation=self.settings.subtitles_without_punctuation)
+            except (OSError, ValueError) as error:
                 self._error(f"Не удалось сохранить {FORMAT_LABELS[fmt]}: {error}")
-            return False
-        with self.lock:
+                return False
             item.written[fmt] = written[0]
             self._remember(item)
             self._emit_file(item)
@@ -679,15 +699,12 @@ class Controller:
             formats = [fmt for fmt in SUBTITLE_FORMATS if fmt in item.written]
             if not formats:
                 return True
-            result = item.result
-            doubt_below = self.settings.doubt_light
-        try:
-            written = write_outputs(result, formats, doubt_below=doubt_below, subtitles_without_punctuation=on)
-        except (OSError, ValueError) as error:
-            with self.lock:
+            try:
+                written = write_outputs(item.result, formats, doubt_below=self.settings.doubt_light,
+                                        subtitles_without_punctuation=on)
+            except (OSError, ValueError) as error:
                 self._error(f"Не удалось перезаписать субтитры: {error}")
-            return False
-        with self.lock:
+                return False
             item.written.update(zip(formats, written))
             self._remember(item)
             self._emit_file(item)
@@ -786,6 +803,24 @@ class Controller:
             return None
         return {"start": start, "end": end, "url": "data:audio/wav;base64," + base64.b64encode(data).decode("ascii")}
 
+    def voice(self, file_id, speaker, number=0):
+        """A phrase of one speaker to know the voice by: {"url" (a data: URL), "start", "end",
+        "text", "count" (how many there are)}; number goes round over them, the best first."""
+        with self.lock:
+            item = self._fixable(file_id)
+            found = phrases(item.segments, int(speaker))
+            path = item.path
+        if not found:
+            raise ValueError("Этого говорящего уже нет")
+        start, end, text = found[int(number) % len(found)]
+        try:
+            data = wav_clip(path, start, end - start)
+        except (OSError, RuntimeError) as error:
+            self._notice_locked(f"Не удалось вырезать звук: {error}")
+            return None
+        return {"start": start, "end": end, "text": text, "count": len(found),
+                "url": "data:audio/wav;base64," + base64.b64encode(data).decode("ascii")}
+
     def reread(self, file_id, first, last, terms=""):
         """Recognise the selected words again with each available model (plan 03 A3).
 
@@ -846,10 +881,43 @@ class Controller:
                 words = fix.spread_words(str(text), start, end)
             if not words:
                 raise ValueError("Пустой текст: чтобы убрать слова, оставьте хотя бы одно")
-            fix.replace_words(item.segments, first, last, words)
+            with self._change(item, "исправление текста"):
+                fix.replace_words(item.segments, first, last, words)
             self._edited(item)
         self._write_again(item)
         return True
+
+    @contextmanager
+    def _change(self, item, what, join=False):
+        """Every change of a finished transcript goes through here (under the lock), so it can
+        be undone. what: its name in the menu. A change that fails halfway is taken back."""
+        before = Snapshot(item.result, item.segments)
+        try:
+            yield
+        except BaseException:
+            before.change(what).apply(item.result, item.segments, back=True)
+            raise
+        item.changes.add(before.change(what), join)
+
+    def undo(self, file_id):
+        """Take back the last change of a file. Returns its name, or None when there is none."""
+        return self._undo_or_redo(file_id, back=True)
+
+    def redo(self, file_id):
+        """Make the last change taken back again. Returns its name, or None when there is none."""
+        return self._undo_or_redo(file_id, back=False)
+
+    def _undo_or_redo(self, file_id, back):
+        with self.lock:
+            item = self._find(file_id)
+            if item is None or item.state not in (DONE, CANCELLED) or item.result is None:
+                return None
+            change = item.changes.move(item.result, item.segments, back)
+            if change is None:
+                return None
+            self._edited(item)
+            self._write_again(item, lines=change.redraw)
+            return change.what
 
     def _edited(self, item):
         """The text of a file was changed in place (under the lock)."""
@@ -871,21 +939,19 @@ class Controller:
 
     def _write_again(self, item, lines=True):
         """After the text or the speakers changed: write the saved files again, remember the
-        file, redraw it (lines: its text too, else only the file, as after a speaker's rename)."""
+        file, redraw it (lines: its text too, else only the file, as after a speaker's rename).
+
+        All under the lock: each page call has its own thread, so with several changes in a row
+        (Ctrl+Z pressed quickly) an older text could otherwise be written last."""
         with self.lock:
             formats = list(item.written)
-        error = None
-        try:
-            written = write_outputs(item.result, formats, doubt_below=self.settings.doubt_light,
-                                    subtitles_without_punctuation=self.settings.subtitles_without_punctuation
-                                    ) if formats else []
-        except (OSError, ValueError) as problem:
-            written, error = [], problem
-        with self.lock:
-            if error is None:
+            try:
+                written = write_outputs(item.result, formats, doubt_below=self.settings.doubt_light,
+                                        subtitles_without_punctuation=self.settings.subtitles_without_punctuation
+                                        ) if formats else []
                 item.written = dict(zip(formats, written))
-            else:
-                self._error(f"Текст исправлен, но файлы не перезаписаны: {error}")
+            except (OSError, ValueError) as problem:
+                self._error(f"Текст исправлен, но файлы не перезаписаны: {problem}")
             self._remember(item)
             if lines:
                 self._emit("lines_changed", {"id": item.id})
@@ -1271,20 +1337,23 @@ class Controller:
             words = fix.suggestion_words(offer)
             for word in words:
                 word.confidence = None  # the user chose it: not doubtful any more, like text typed by hand
-            fix.replace_words(item.segments, position, positions[-1], words)
+            with self._change(item, "выбор варианта"):
+                fix.replace_words(item.segments, position, positions[-1], words)
             self._edited(item)
         self._write_again(item)
         return True
 
-    def leave_suggestion(self, file_id, position, index):
-        """The user keeps the text as it is: forget one offered reading."""
+    def leave_suggestion(self, file_id, position, index, more=False):
+        """The user keeps the text as it is: forget one offered reading. more: the same click
+        already left another one, and one undo brings them all back."""
         with self.lock:
             item = self._fixable(file_id)
             position = tuple(position)
             fix.check_selection(item.segments, position, position)
             if not 0 <= index < len(fix.word_at(item.segments, position).suggestions or []):
                 return False
-            fix.drop_suggestion(item.segments, position, index)
+            with self._change(item, "отказ от вариантов", join=more):
+                fix.drop_suggestion(item.segments, position, index)
             self._write_llm_again(item)
             self._remember(item)
             self._emit("line", {"id": item.id, **self._segment_view(position[0], item.segments[position[0]])})
@@ -1340,16 +1409,16 @@ class Controller:
     @staticmethod
     def _speaker_shares(item):
         """The speakers that have words, in order, with their share of the speech time (per
-        cent, whole numbers; a speaker with words always gets at least 1)."""
+        cent, whole numbers that add up to 100; a speaker with words always gets at least 1)."""
         names = item.result.speakers or []
         seconds = {}
         for segment in item.segments:
             for word in segment.words:
                 if word.speaker is not None and 0 <= word.speaker < len(names):
                     seconds[word.speaker] = seconds.get(word.speaker, 0.0) + max(word.end - word.start, 0.01)
-        total = sum(seconds.values()) or 1.0
-        return [{"index": index, "name": names[index], "share": max(1, round(100 * seconds[index] / total))}
-                for index in sorted(seconds)]
+        shares = whole_shares([seconds[index] for index in sorted(seconds)])
+        return [{"index": index, "name": names[index], "share": share}
+                for index, share in zip(sorted(seconds), shares)]
 
     def find_speakers(self, file_id, count=None):
         """The "Определить говорящих" button: find who speaks when in a finished file.
@@ -1408,7 +1477,8 @@ class Controller:
             name = " ".join(str(name or "").split())[:60] or diarize.default_name(index)
             if names[index] == name:
                 return True
-            names[index] = name
+            with self._change(item, "имя говорящего"):
+                names[index] = name
         self._write_again(item, lines=False)
         return True
 
@@ -1422,20 +1492,24 @@ class Controller:
             names = item.result.speakers
             if not names:
                 raise ValueError("Говорящие в этом файле ещё не определены")
-            if speaker is None:
-                used = {entry["index"] for entry in self._speaker_shares(item)}
-                speaker = next((index for index in range(len(names)) if index not in used), len(names))
-                if speaker == len(names):
-                    names.append("")
-                names[speaker] = diarize.default_name(speaker)
-            elif not 0 <= int(speaker) < len(names):
+            if speaker is not None and not 0 <= int(speaker) < len(names):
                 raise ValueError("Этого говорящего уже нет")
-            speaker = int(speaker)
-            for position in fix.positions_between(item.segments, tuple(first), tuple(last)):
-                fix.word_at(item.segments, position).speaker = speaker
+            with self._change(item, "смена говорящего"):
+                self._give_words(item, names, first, last, speaker)
             item.result.segments = item.segments  # restored files keep a copy of the list
         self._write_again(item)
         return True
+
+    def _give_words(self, item, names, first, last, speaker):
+        """set_words_speaker's change itself."""
+        if speaker is None:
+            used = {entry["index"] for entry in self._speaker_shares(item)}
+            speaker = next((index for index in range(len(names)) if index not in used), len(names))
+            if speaker == len(names):
+                names.append("")
+            names[speaker] = diarize.default_name(speaker)
+        for position in fix.positions_between(item.segments, tuple(first), tuple(last)):
+            fix.word_at(item.segments, position).speaker = int(speaker)
 
     def merge_speakers(self, file_id, source, target):
         """Every word of speaker `source` goes to `target` (one person found as two). The
@@ -1446,14 +1520,12 @@ class Controller:
             source, target = int(source), int(target)
             if source == target or not (0 <= source < len(names) and 0 <= target < len(names)):
                 raise ValueError("Этого говорящего уже нет")
-            moved = 0
-            for segment in item.segments:
-                for word in segment.words:
-                    if word.speaker == source:
-                        word.speaker = target
-                        moved += 1
-            if not moved:
+            words = [word for segment in item.segments for word in segment.words if word.speaker == source]
+            if not words:
                 raise ValueError("Этого говорящего уже нет")
+            with self._change(item, "объединение говорящих"):
+                for word in words:
+                    word.speaker = target
             item.result.segments = item.segments
         self._write_again(item)
         return True
@@ -1517,11 +1589,17 @@ class Controller:
             self.diarizing = None
             if current and turns is not None:
                 turns = [diarize.Turn(start, end, speaker) for start, end, speaker in turns]  # tuples from the worker
-                item.result.speakers = diarize.assign_speakers(item.segments, turns, item.result.speakers)
-                # The hint next to the count: with a number given, what the model would have
-                # found by itself; otherwise the speakers it did find.
-                found = search.get("found") if search.get("count") else None
-                item.result.speakers_found = found or len(item.result.speakers)
+                # The first search only adds labels; a later one replaces them, with the user's
+                # own corrections, so that one can be undone.
+                again = item.result.speakers is not None
+                with self._change(item, "новое определение говорящих") if again else nullcontext():
+                    item.result.speakers = diarize.assign_speakers(item.segments, turns, item.result.speakers)
+                    # The hint next to the count: with a number given, what the model would have
+                    # found by itself; otherwise the speakers it did find.
+                    found = search.get("found") if search.get("count") else None
+                    item.result.speakers_found = found or len(item.result.speakers)
+                if not again:
+                    item.changes.give_speakers(item.segments, turns)
                 self._write_again(item)
             elif current and error:
                 item.speaker_error = error

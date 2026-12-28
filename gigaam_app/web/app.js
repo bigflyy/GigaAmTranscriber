@@ -303,7 +303,8 @@ function openMenu(anchor, items) {
     button.appendChild(text);
     if (item.side) button.appendChild(el('span', 'menu-side', item.side));
     button.disabled = !!item.disabled;
-    button.addEventListener('click', () => { closeMenu(); item.action(); });
+    // keep: the menu stays open (a voice is played, then the choice is made).
+    button.addEventListener('click', () => { if (!item.keep) closeMenu(); item.action(button); });
     menu.appendChild(button);
   }
   menu.hidden = false;
@@ -331,6 +332,7 @@ function placeMenu() {
 function closeMenu(focusBack) {
   if ($('menu').hidden) return;
   $('menu').hidden = true;
+  stopVoice();
   const anchor = menuAnchor;
   menuAnchor = null;
   if (anchor) {
@@ -369,8 +371,22 @@ function fileItems(file) {
   return items;
 }
 
+async function undoChange(back) {
+  // Ctrl+Z and Ctrl+Shift+Z: the last change of the text or the speakers of the shown file.
+  const file = fixableFile();
+  if (!file) return;
+  closeCard();
+  hideBar();
+  const what = await call(back ? 'undo' : 'redo', file.id);
+  if (what) toast(`${back ? 'Отменено' : 'Возвращено'}: ${what}`);
+  else toast(back ? 'Отменять нечего' : 'Возвращать нечего');
+}
+
 function moreItems(file) {
   const items = [];
+  if (file.undo) items.push({ id: 'undo', label: 'Отменить', hint: file.undo, side: 'Ctrl+Z', action: () => undoChange(true) });
+  if (file.redo) items.push({ id: 'redo', label: 'Вернуть', hint: file.redo, side: 'Ctrl+Shift+Z', action: () => undoChange(false) });
+  if (items.length) items.push('sep');
   const suggest = file.suggest || {};
   if (suggest.can_find) {
     items.push({ id: 'find-suggest', label: suggest.searched ? 'Искать варианты заново' : 'Найти варианты',
@@ -388,7 +404,7 @@ function moreItems(file) {
     tail.push({ id: 'retry', label: 'Распознать снова', action: () => { state.followRunning = true; call('retry', file.id); } });
   }
   if (file.can_remove) tail.push({ id: 'remove', label: 'Убрать из списка', action: () => removeFile(file.id) });
-  if (items.length && tail.length) items.push('sep');
+  if (items.length && items[items.length - 1] !== 'sep' && tail.length) items.push('sep');
   return items.concat(tail);
 }
 
@@ -714,7 +730,7 @@ function renderSpeakerLine(file) {
     chip.dataset.speaker = entry.index;
     chip.setAttribute('aria-haspopup', 'menu');
     chip.style.setProperty('--spk', `var(--spk-${entry.index % 8})`);
-    chip.title = `${entry.name}: ${entry.share} % речи. Переименовать, перейти к реплике, объединить`;
+    chip.title = `${entry.name}: ${entry.share} % времени речи (паузы не считаются). Послушать, переименовать, объединить`;
     chip.append(el('span', 'spk-dot'), el('span', 'spk-name', entry.name), el('small', '', `${entry.share}%`));
     chip.addEventListener('click', () => openMenu(chip, chipItems(file.id, entry.index)));
     chips.appendChild(chip);
@@ -729,13 +745,54 @@ function mergeItems(fileId, speaker) {
   for (const entry of others) {
     items.push({ id: `merge-${entry.index}`, dot: entry.index, label: entry.name,
                  hint: `все реплики станут «${entry.name}»`,
-                 action: () => call('merge_speakers', fileId, speaker, entry.index) });
+                 action: async () => {
+                   if (await call('merge_speakers', fileId, speaker, entry.index)) {
+                     toast('Говорящие объединены. Отменить: Ctrl+Z');
+                   }
+                 } });
   }
   return items;
 }
 
+// "Послушать голос": a clear phrase of this speaker, another one with each click. The menu
+// stays open, so the speaker can be renamed or merged right after listening. The text and the
+// player of the whole file stay where they are.
+let voiceAsked = 0;        // the newest request; an older answer is not played
+let voicePlaying = false;
+
+function stopVoice() {
+  voiceAsked += 1;
+  if (voicePlaying) stopPlaying();
+  voicePlaying = false;
+}
+
+function voiceItem(fileId, speaker) {
+  let number = 0;
+  return { id: 'voice', mark: '\u25b6', label: 'Послушать голос', hint: 'несколько секунд, где говорит только он(а)', keep: true,
+           action: async (button) => {
+             stopVoice();
+             stopPlaying();
+             filePlayer.pause();
+             const asked = voiceAsked;
+             const sample = await call('voice', fileId, speaker, number);
+             if (!sample || asked !== voiceAsked) return;
+             number += 1;
+             const [label, hint] = button.querySelector('.menu-text').children;
+             label.textContent = sample.count > 1 ? 'Другая фраза' : 'Ещё раз';
+             hint.textContent = `${clock(sample.start)} «${sample.text}»`;
+             placeMenu();
+             player.src = sample.url;
+             voicePlaying = true;
+             try {
+               await player.play();
+             } catch (error) {
+               if (asked === voiceAsked) toast('Не удалось воспроизвести звук');
+             }
+           } };
+}
+
 function chipItems(fileId, speaker) {
-  return [{ id: 'rename', label: 'Переименовать...', action: () => openRename(speaker) },
+  return [voiceItem(fileId, speaker), { id: 'rename', label: 'Переименовать...', action: () => openRename(speaker) },
           { id: 'next-turn', label: 'Следующая реплика', action: () => nextTurn(speaker) },
           ...mergeItems(fileId, speaker)];
 }
@@ -792,7 +849,7 @@ function giveItems(fileId, range, heading, except) {
 
 function turnItems(fileId, label) {
   const speaker = Number(label.dataset.speaker);
-  const items = [{ id: 'rename', label: `Переименовать «${speakerName(fileId, speaker)}»...`,
+  const items = [voiceItem(fileId, speaker), { id: 'rename', label: `Переименовать «${speakerName(fileId, speaker)}»...`,
                    action: () => openRename(speaker) }];
   const range = turnRange(fileId, label);
   if (range) items.push('sep', ...giveItems(fileId, range, 'Эту реплику сказал(а)', speaker));
@@ -1231,7 +1288,11 @@ async function leaveOffers() {
   const { fileId, offers } = card;
   closeCard();
   const order = [...offers].sort((a, b) => b.at - a.at || b.index - a.index);
-  for (const found of order) await call('leave_suggestion', fileId, found.position, found.index);
+  let more = false;  // one click, so one undo for all of them
+  for (const found of order) {
+    await call('leave_suggestion', fileId, found.position, found.index, more);
+    more = true;
+  }
 }
 
 function playCard() {
@@ -2218,6 +2279,19 @@ document.addEventListener('keydown', (event) => {
   if (document.querySelector('dialog[open]') || $('audio-bar').hidden || state.view !== 'file') return;
   event.preventDefault();
   togglePlay();
+});
+
+// Ctrl+Z takes back the last change of the shown file, Ctrl+Shift+Z or Ctrl+Y makes it again.
+// In a text field and in a dialog the keys keep their usual meaning. By key place (code), so
+// they work with the Russian layout too.
+document.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || (event.code !== 'KeyZ' && event.code !== 'KeyY')) return;
+  if (event.target.closest && event.target.closest('input:not([type=range]):not([type=checkbox]), textarea')) return;
+  if (document.querySelector('dialog[open]') || state.view !== 'file') return;
+  event.preventDefault();
+  if (event.repeat) return;
+  closeMenu();
+  undoChange(event.code === 'KeyZ' && !event.shiftKey);
 });
 
 // Ctrl+O adds files; Ctrl+, opens settings.

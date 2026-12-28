@@ -791,8 +791,13 @@ def speaker_steps(js, control, item, shoot):
     # G4: the name's menu gives the turn of speaker 2 to a new speaker.
     second_label = "$('text').querySelectorAll('.spk')[1]"
     ids = [key for key, _ in open_menu(js, second_label)]
-    check("name menu: rename, give the turn to Anna or a new speaker, merge", ids == ["rename", "give-0", "give-new",
-                                                                                     "merge-0"], ids)
+    check("name menu: listen, rename, give the turn to Anna or a new speaker, merge",
+          ids == ["voice", "rename", "give-0", "give-new", "merge-0"], ids)
+    js("player.muted = true; $('menu').querySelector('[data-item=voice]').click()")  # never sound during a test
+    wait(lambda: js("!player.paused && player.currentTime > 0.1"), 10, "voice playing")
+    check("a speaker's voice plays and the menu stays open", js("!player.paused") and not js("$('menu').hidden")
+          and "\u00ab" in js("$('menu').querySelector('[data-item=voice] small').textContent"),
+          js("$('menu').querySelector('[data-item=voice]').textContent"))
     shoot("04l-speaker-menu")
     js("$('menu').querySelector('[data-item=give-new]').click()")
     half = len(item.segments[0].words) // 2
@@ -806,9 +811,26 @@ def speaker_steps(js, control, item, shoot):
     choose(js, "$('speaker-chips').querySelectorAll('.spk-chip')[1]", "merge-0")
     wait(lambda: all(w.speaker == 0 for s in item.segments for w in s.words), 10, "merged")
     wait(lambda: js("$('text').querySelectorAll('.spk').length") == 1, 10, "one label after the merge")
+    check("a chip explains its percentage", "времени речи" in js("$('speaker-chips').querySelector('.spk-chip').title"),
+          js("$('speaker-chips').querySelector('.spk-chip').title"))
     check("merge leaves one speaker", js("$('speaker-chips').querySelectorAll('.spk-chip').length") == 1
           and "Говорящий 3" not in item.written["txt"].read_text(encoding="utf-8")
           if "txt" in item.written else True)
+    # Ctrl+Z brings the merged speaker back, Ctrl+Shift+Z merges again (owner 2026-12-28).
+    key = ("$('text').dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyZ', key: 'я', ctrlKey: true, shiftKey: %s,"
+           " bubbles: true, cancelable: true}))")
+    js(key % "false")
+    wait(lambda: js("$('speaker-chips').querySelectorAll('.spk-chip').length") == 2, 10, "merge undone")
+    check("Ctrl+Z undoes the merge", {w.speaker for s in item.segments for w in s.words} == {0, 2}
+          and js("$('text').querySelectorAll('.spk').length") >= 2 and "объединение" in js("$('toast').textContent"),
+          js("$('toast').textContent"))
+    ids = [name for name, _ in open_menu(js, "$('more-button')")]
+    check("the menu offers undo and redo", ids[:2] == ["undo", "redo"], ids)
+    shoot("04l-undo-menu")
+    js("closeMenu()")
+    js(key % "true")
+    wait(lambda: js("$('speaker-chips').querySelectorAll('.spk-chip').length") == 1, 10, "merged again")
+    check("Ctrl+Shift+Z merges again", all(w.speaker == 0 for s in item.segments for w in s.words))
     # Selected words (the last two of the first line) go to a new speaker from the selection bar.
     js("(() => { const spans = $('text').querySelectorAll('.seg[data-seg=\"0\"] .w'); const r = document.createRange();"
        " r.setStart(spans[spans.length - 2].firstChild, 0);"

@@ -322,8 +322,8 @@ class Api:
     def take_suggestion(self, file_id, position, index):
         return self._controller.take_suggestion(file_id, position, index)
 
-    def leave_suggestion(self, file_id, position, index):
-        return self._controller.leave_suggestion(file_id, position, index)
+    def leave_suggestion(self, file_id, position, index, more=False):
+        return self._controller.leave_suggestion(file_id, position, index, more)
 
     def find_speakers(self, file_id, count=None):
         return self._controller.find_speakers(file_id, count)
@@ -342,6 +342,15 @@ class Api:
 
     def merge_speakers(self, file_id, source, target):
         return self._controller.merge_speakers(file_id, source, target)
+
+    def voice(self, file_id, speaker, number=0):
+        return self._controller.voice(file_id, speaker, number)
+
+    def undo(self, file_id):
+        return self._controller.undo(file_id)
+
+    def redo(self, file_id):
+        return self._controller.redo(file_id)
 
     def set_settings(self, change):
         return self._controller.set_settings(change)
