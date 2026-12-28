@@ -426,6 +426,54 @@ def ignore_system_proxy(window):
     window.events.before_show += on_before_show
 
 
+def watch_drops(window):
+    """Linux: remember the files of a drag, because the page cannot tell. Call before webview.start.
+    Returns a function that gives the paths of the last drag, or None on Windows.
+
+    WebKitGTK shows a dragged file to the page as "text/uri-list" with no files in it, and
+    pywebview finds the paths only when the file manager also sends them as plain text. GTK
+    hands over the addresses when the drag enters the window; they are kept here. A drop the
+    page did not take would make WebKit open the file in place of the app: that is refused.
+    """
+    if sys.platform == "win32":
+        return None
+    dragged = []  # addresses (file:///...) of the last drag
+
+    def received(widget, context, x, y, data, info, when):
+        addresses = data.get_uris()
+        if addresses:
+            dragged[:] = addresses
+
+    def decide(view, decision, kind):
+        from gi.repository import WebKit2
+        if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION \
+                and decision.get_navigation_action().get_request().get_uri() in dragged:
+            decision.ignore()
+            return True
+        return False
+
+    def on_before_show():
+        from gi.repository import GLib
+        from webview.platforms.gtk import BrowserView
+
+        def connect():
+            view = BrowserView.instances.get(window.uid)
+            if view is not None:
+                view.webview.connect("drag-data-received", received)
+                view.webview.connect("decide-policy", decide)
+            return False  # run once
+
+        GLib.idle_add(connect)
+
+    def paths():
+        from gi.repository import Gio
+        found = [Gio.File.new_for_uri(address).get_path() for address in dragged]
+        return [path for path in found if path]  # None: a web link, or a place with no path
+
+    window.events.before_show += on_before_show
+    return paths
+
+
 # ---------------------------------------------------------------------- main
 
 def main(argv=None, scenario=None):
@@ -465,9 +513,13 @@ def main(argv=None, scenario=None):
         **({"x": -6000, "y": -6000, "focus": False} if offscreen else {}))
     api._window = window
     ignore_system_proxy(window)
+    dropped_paths = watch_drops(window)
     sender = Sender(window, outbox)
 
     def on_drop(event):
+        if dropped_paths:
+            controller.add_files(dropped_paths())
+            return
         files = event.get("dataTransfer", {}).get("files", [])
         controller.add_files([item.get("pywebviewFullPath") for item in files])
 

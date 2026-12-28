@@ -2183,7 +2183,10 @@ $('confirm-close-yes').addEventListener('click', () => call('close_anyway'));
 // Drag and drop. Python receives the drop itself (it needs the real paths, which the
 // page cannot see); the page only shows where to drop.
 let dragDepth = 0;
-const hasFiles = (event) => event.dataTransfer && [...event.dataTransfer.types].includes('Files');
+// WebKitGTK (Linux) calls dragged files "text/uri-list", never "Files" (owner 2026-12-28: the
+// window opened the dropped recording itself). A web link looks the same; its drop adds nothing.
+const hasFiles = (event) => event.dataTransfer
+  && [...event.dataTransfer.types].some((type) => type === 'Files' || type === 'text/uri-list');
 document.addEventListener('dragenter', (event) => {
   if (!hasFiles(event)) return;
   dragDepth += 1;
