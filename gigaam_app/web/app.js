@@ -266,6 +266,24 @@ function placeholderFor(file) {
 
 let menuAnchor = null;
 
+// Drawn icons, not text characters: each computer's fonts put those at another height and size
+// (owner 2026-12-28: "icons arent centered"). <span data-ico="name"> in the page becomes one.
+const SPEAKER = '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>';
+const wave = (path) => `<path d="${path}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+const DRAWN = {
+  play: '<path d="M8 5v14l11.5-7z"/>',
+  pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/>',
+  stop: '<path d="M6 6h12v12H6z"/>',
+  loud: SPEAKER + wave('M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.5a7.8 7.8 0 0 1 0 11'),
+  quiet: SPEAKER + wave('M15.5 9.2a4 4 0 0 1 0 5.6'),
+  silent: SPEAKER + wave('M16 9.5l5 5M21 9.5l-5 5'),
+  more: '<circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/>',
+  down: '<path d="M6.5 9.5h11L12 15.5z"/>',
+  edit: wave('M5 19l1-4L16.5 4.5l3 3L9 18z'),
+};
+const drawn = (name) => `<svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${DRAWN[name]}</svg>`;
+for (const place of document.querySelectorAll('[data-ico]')) place.outerHTML = drawn(place.dataset.ico);
+
 function openMenu(anchor, items) {
   if (menuAnchor === anchor) { closeMenu(); return; }  // a second click on the button closes it
   closeMenu();
@@ -295,7 +313,9 @@ function openMenu(anchor, items) {
       dot.style.setProperty('--spk', `var(--spk-${item.dot % 8})`);
       button.appendChild(dot);
     } else {
-      button.appendChild(el('span', 'menu-mark', item.mark || ''));
+      const mark = el('span', 'menu-mark', item.icon ? '' : item.mark || '');
+      if (item.icon) mark.innerHTML = drawn(item.icon);
+      button.appendChild(mark);
     }
     const text = el('span', 'menu-text');
     text.appendChild(el('span', '', item.label));
@@ -768,7 +788,7 @@ function stopVoice() {
 
 function voiceItem(fileId, speaker) {
   let number = 0;
-  return { id: 'voice', mark: '\u25b6', label: 'Послушать голос', hint: 'несколько секунд, где говорит только он(а)', keep: true,
+  return { id: 'voice', icon: 'play', label: 'Послушать голос', hint: 'несколько секунд, где говорит только он(а)', keep: true,
            action: async (button) => {
              stopVoice();
              stopPlaying();
@@ -1327,7 +1347,7 @@ const player = new Audio();
 let playingButton = null;
 
 function setPlayLabel(button, on) {
-  if (button && button.tagName === 'BUTTON') button.innerHTML = on ? '&#9632; Стоп' : '&#9654; Слушать';
+  if (button && button.tagName === 'BUTTON') button.innerHTML = on ? `${drawn('stop')}Стоп` : `${drawn('play')}Слушать`;
 }
 
 function stopPlaying() {
@@ -1410,7 +1430,7 @@ function showTime(now, total) {
 }
 
 function showPlaying(on) {
-  $('audio-play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;';
+  $('audio-play').innerHTML = drawn(on ? 'pause' : 'play');
   $('audio-play').setAttribute('aria-label', on ? 'Пауза' : 'Слушать');
   $('audio-play').title = on ? 'Пауза (пробел)' : 'Слушать (пробел)';
 }
@@ -2253,7 +2273,7 @@ for (const sound of [filePlayer, player]) sound.addEventListener('playing', () =
 function showVolume() {
   // The speaker shows muted or the level; the slider shows 0 while muted.
   const silent = filePlayer.muted || volume === 0;
-  $('audio-mute').innerHTML = silent ? '&#128263;' : volume < 0.5 ? '&#128265;' : '&#128266;';
+  $('audio-mute').innerHTML = drawn(silent ? 'silent' : volume < 0.5 ? 'quiet' : 'loud');
   $('audio-mute').title = filePlayer.muted ? 'Включить звук' : 'Выключить звук';
   $('audio-mute').setAttribute('aria-label', $('audio-mute').title);
   $('audio-volume').value = filePlayer.muted ? 0 : Math.round(volume * 100);

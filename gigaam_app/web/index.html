@@ -60,12 +60,12 @@
             <span id="copy-group" class="split">
               <button id="copy" type="button">Копировать</button><button id="copy-more" type="button"
                 class="more" aria-label="Другие способы копирования" aria-haspopup="menu"
-                title="Копировать для ИИ">&#9662;</button>
+                title="Копировать для ИИ"><span data-ico="down"></span></button>
             </span>
             <button id="files-button" type="button" aria-haspopup="menu"
-              title="Сохранённые файлы рядом с записью">Файлы <span class="caret" aria-hidden="true">&#9662;</span></button>
+              title="Сохранённые файлы рядом с записью">Файлы <span data-ico="down"></span></button>
             <button id="more-button" class="square" type="button" aria-haspopup="menu" aria-label="Ещё"
-              title="Ещё">&#8943;</button>
+              title="Ещё"><span data-ico="more"></span></button>
           </div>
         </div>
         <div id="file-bar" class="bar" hidden><div></div></div>
@@ -106,10 +106,10 @@
       <div class="new-text-wrap"><button id="new-text" class="new-text" type="button" hidden>Новый текст &#8595;</button></div>
       <!-- The player for the whole file (plan 05): under the text of a finished or cancelled file. -->
       <div id="audio-bar" class="audio-bar" hidden>
-        <button id="audio-play" class="audio-play" type="button" title="Слушать (пробел)" aria-label="Слушать">&#9654;</button>
+        <button id="audio-play" class="audio-play" type="button" title="Слушать (пробел)" aria-label="Слушать"><span data-ico="play"></span></button>
         <span id="audio-time" class="audio-time">00:00 / 00:00</span>
         <input id="audio-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Позиция в записи">
-        <button id="audio-mute" class="audio-mute" type="button" title="Выключить звук" aria-label="Выключить звук">&#128266;</button>
+        <button id="audio-mute" class="audio-mute" type="button" title="Выключить звук" aria-label="Выключить звук"><span data-ico="loud"></span></button>
         <input id="audio-volume" class="audio-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Громкость" title="Громкость">
         <select id="audio-speed" aria-label="Скорость" title="Скорость">
           <option value="0.75">0.75x</option>
@@ -123,7 +123,7 @@
       <div id="sg-card" class="sg-card" role="dialog" aria-label="Варианты других моделей" hidden>
         <ul id="sg-list" class="sg-list"></ul>
         <div class="sg-actions">
-          <button id="sg-play" type="button" title="Прослушать это место">&#9654; Слушать</button>
+          <button id="sg-play" type="button" title="Прослушать это место"><span data-ico="play"></span>Слушать</button>
           <button id="sg-edit" type="button" title="Написать это место самому">Исправить...</button>
           <button id="sg-leave" type="button" title="Оставить текст как есть и убрать варианты">Оставить как есть</button>
         </div>
@@ -131,12 +131,12 @@
       <!-- Shown right above selected words of a finished file (plan 03): listen to them, play on from
            them (plan 07 G7), recognise again, edit, give them to a speaker. -->
       <div id="sel-bar" class="sel-bar" role="toolbar" aria-label="Выделенный фрагмент" hidden>
-        <button id="sel-play" type="button" title="Прослушать выделенный фрагмент">&#9654; Слушать</button>
-        <button id="sel-from" type="button" title="Слушать с начала выделения дальше, не останавливаясь (или Alt+щелчок по слову)">&#9654; Отсюда</button>
+        <button id="sel-play" type="button" title="Прослушать выделенный фрагмент"><span data-ico="play"></span>Слушать</button>
+        <button id="sel-from" type="button" title="Слушать с начала выделения дальше, не останавливаясь (или Alt+щелчок по слову)"><span data-ico="play"></span>Отсюда</button>
         <button id="sel-reread" type="button" title="Распознать фрагмент заново разными моделями">Распознать заново</button>
-        <button id="sel-edit" type="button" title="Исправить текст вручную" aria-label="Исправить вручную">&#9998;</button>
+        <button id="sel-edit" type="button" title="Исправить текст вручную" aria-label="Исправить вручную"><span data-ico="edit"></span></button>
         <button id="sel-speaker" type="button" title="Кто сказал эти слова" aria-haspopup="menu" hidden>Говорящий
-          <span class="caret" aria-hidden="true">&#9662;</span></button>
+          <span data-ico="down"></span></button>
       </div>
     </section>
 
@@ -309,7 +309,7 @@
 <dialog id="fix" class="dialog fix" aria-labelledby="fix-title">
   <div class="fix-head">
     <h2 id="fix-title">Исправить фрагмент</h2>
-    <button id="fix-play" type="button">&#9654; Слушать</button>
+    <button id="fix-play" type="button"><span data-ico="play"></span>Слушать</button>
   </div>
   <p id="fix-range" class="hint"></p>
   <div id="fix-reread-box" class="fix-reread">
