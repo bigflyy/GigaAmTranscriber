@@ -36,9 +36,9 @@
     <section id="view-empty" class="view empty">
       <div class="drop-target">
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-        <p class="drop-title">Перетащите сюда аудио или видео</p>
-        <p class="muted">или нажмите «Добавить». Можно сразу несколько файлов: они распознаются по очереди,
-          а текст сохраняется рядом с каждым файлом.</p>
+        <p class="drop-title">Перетащите сюда аудио, видео или файл .gigaam</p>
+        <p class="muted">Аудио и видео распознаются по очереди, текст сохраняется рядом с каждым файлом.
+          Файл .gigaam, которым с вами поделились, откроется сразу.</p>
         <button id="add-empty" class="primary big" type="button">Выбрать файлы</button>
       </div>
     </section>
@@ -63,7 +63,7 @@
                 title="Копировать для ИИ"><span data-ico="down"></span></button>
             </span>
             <button id="files-button" type="button" aria-haspopup="menu"
-              title="Сохранённые файлы рядом с записью">Файлы <span data-ico="down"></span></button>
+              title="Файлы для других программ и файл для GigaAM">Экспорт <span data-ico="down"></span></button>
             <button id="more-button" class="square" type="button" aria-haspopup="menu" aria-label="Ещё"
               title="Ещё"><span data-ico="more"></span></button>
           </div>
@@ -105,6 +105,7 @@
            this button shows when text arrived below the view and takes the reader there. -->
       <div class="new-text-wrap"><button id="new-text" class="new-text" type="button" hidden>Новый текст &#8595;</button></div>
       <!-- The player for the whole file (plan 05): under the text of a finished or cancelled file. -->
+      <p id="no-sound" class="no-sound muted" hidden>В этом файле только текст, без звука.</p>
       <div id="audio-bar" class="audio-bar" hidden>
         <button id="audio-play" class="audio-play" type="button" title="Слушать (пробел)" aria-label="Слушать"><span data-ico="play"></span></button>
         <span id="audio-time" class="audio-time">00:00 / 00:00</span>
@@ -276,7 +277,7 @@
 </div>
 
 <div id="drop-overlay" class="drop-overlay" hidden>
-  <div>Отпустите, чтобы добавить файлы</div>
+  <div>Отпустите, чтобы добавить аудио, видео или .gigaam</div>
 </div>
 
 <!-- Download of a model that is not bundled: question, then progress. -->
@@ -353,7 +354,55 @@
   </div>
 </dialog>
 
-<!-- One popup menu for the buttons "Копировать", "Файлы", "...", the speaker chips and names. -->
+<!-- Another name for a recording in the window (owner 2026-12-28); the file on the disk keeps its own. -->
+<dialog id="rename" class="dialog" aria-labelledby="rename-title">
+  <h2 id="rename-title">Название записи</h2>
+  <input id="rename-name" class="wide-input" type="text" maxlength="200" spellcheck="false" autocomplete="off"
+    aria-label="Название">
+  <p id="rename-note" class="hint"></p>
+  <div class="dialog-actions">
+    <button id="rename-cancel" type="button">Отмена</button>
+    <button id="rename-save" class="primary" type="button">Сохранить</button>
+  </div>
+</dialog>
+
+<!-- A finished recording as one .gigaam file (owner 2026-12-28): what to send, the progress, the result. -->
+<dialog id="share" class="dialog" aria-labelledby="share-title">
+  <h2 id="share-title">Поделиться записью</h2>
+  <div id="share-ask">
+    <p class="hint">Получится один файл. На другом компьютере его открывают в GigaAM, распознавать заново не нужно.</p>
+    <label class="caps" for="share-name">Название</label>
+    <input id="share-name" class="wide-input" type="text" maxlength="200" spellcheck="false" autocomplete="off">
+    <div class="choices">
+      <label id="share-sound-box" class="choice"><input id="share-sound" type="radio" name="share-what" checked>
+        <span class="share-what"><span class="choice-title">Текст и звук</span><br><span class="choice-note">запись можно слушать</span></span>
+        <span id="share-size" class="choice-note"></span></label>
+      <label class="choice"><input id="share-text" type="radio" name="share-what">
+        <span class="share-what"><span class="choice-title">Только текст</span><br><span class="choice-note">без плеера</span></span>
+        <span class="choice-note">меньше 1 МБ</span></label>
+    </div>
+    <p class="hint share-note">В файле: текст с вашими правками, имена говорящих, таймкоды и отметки сомнительных слов.</p>
+    <div class="dialog-actions">
+      <button id="share-cancel" type="button">Отмена</button>
+      <button id="share-go" class="primary" type="button">Сохранить файл...</button>
+    </div>
+  </div>
+  <div id="share-running" hidden>
+    <div class="bar"><div></div></div>
+    <p id="share-status" class="muted" role="status"></p>
+    <div class="dialog-actions"><button id="share-stop" class="danger" type="button">Остановить</button></div>
+  </div>
+  <div id="share-done" hidden>
+    <p id="share-file"></p>
+    <p class="hint">Отправьте его как обычный файл: почтой, в мессенджере или на флешке.</p>
+    <div class="dialog-actions">
+      <button id="share-folder" type="button">Показать в папке</button>
+      <button id="share-close" class="primary" type="button">Готово</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- One popup menu for the buttons "Копировать", "Экспорт", "...", the speaker chips and names. -->
 <div id="menu" class="menu" role="menu" hidden></div>
 
 <div id="toast" class="toast" role="status" hidden></div>

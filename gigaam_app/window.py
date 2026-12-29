@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 
-from . import __version__
+from . import __version__, share
 from .controller import FILE_DIALOG_TYPES, Controller
 from .history import History
 from .paths import downloads_dir, history_dir
@@ -351,6 +351,34 @@ class Api:
 
     def redo(self, file_id):
         return self._controller.redo(file_id)
+
+    def rename_file(self, file_id, name):
+        return self._controller.rename_file(file_id, name)
+
+    def share_info(self, file_id):
+        return self._controller.share_info(file_id)
+
+    def share_file(self, file_id, name, with_sound):
+        """Ask where to save, then write the .gigaam file; False when the user closed the dialog."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, directory=self._controller.folder_of(file_id),
+                                                 save_filename=share.file_name(name),
+                                                 file_types=(f"Запись GigaAM (*{share.SUFFIX})",))
+        if not chosen:
+            return False
+        target = Path(chosen if isinstance(chosen, str) else chosen[0])
+        asked = sys.platform == "win32"  # Windows asks before replacing a file; pywebview's GTK dialog does not
+        if target.suffix.lower() != share.SUFFIX:
+            target, asked = target.with_name(target.name + share.SUFFIX), False
+        if not asked:
+            target = share.free_path(target)
+        return self._controller.share_file(file_id, target, name, with_sound)
+
+    def cancel_share(self):
+        return self._controller.cancel_share()
+
+    def show_shared(self):
+        return self._controller.show_shared()
 
     def set_settings(self, change):
         return self._controller.set_settings(change)

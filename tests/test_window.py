@@ -77,7 +77,8 @@ def test_api_exposes_only_page_methods():
                       "download", "decline_download", "cancel_download", "close_anyway", "clip", "audio", "reread", "apply_fix",
                       "find_suggestions", "take_suggestion", "leave_suggestion", "cancel_suggestions",
                       "find_speakers", "cancel_speakers", "rename_speaker", "set_words_speaker", "merge_speakers",
-                      "undo", "redo", "voice"}
+                      "undo", "redo", "voice", "rename_file", "share_info", "share_file", "cancel_share",
+                      "show_shared"}
     api = window.Api(controller=object())
     assert all(name.startswith("_") for name in vars(api))
 

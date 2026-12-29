@@ -527,7 +527,7 @@ def add_steps(js, control, long_audio, short_audio, shoot):
 
 
 def open_menu(js, anchor):
-    """Open the popup menu of a button (plan 07 G: "...", "Файлы", the copy arrow, a speaker
+    """Open the popup menu of a button (plan 07 G: "...", "Экспорт", the copy arrow, a speaker
     chip or name) given as a page expression; returns [[data-item, text]] of its items."""
     js(f"closeMenu(); {anchor}.click()")
     wait(lambda: not js("$('menu').hidden"), 5, f"menu of {anchor}")
@@ -546,6 +546,65 @@ def choose(js, anchor, item):
     items = open_menu(js, anchor)
     js(f"$('menu').querySelector('[data-item={item}]').click()")
     return items
+
+
+def share_steps(js, window, control, item, shoot):
+    """Plan 13: rename the short file, save it as one .gigaam file, open that file (with the sound
+    and without it), then put everything back for the later steps."""
+    asked = []
+
+    def save_dialog(*args, **options):
+        asked.append(options)
+        return (str(folder / options["save_filename"]),)
+
+    from webview.util import parse_file_type
+    folder = Path(tempfile.mkdtemp(prefix="gigaam-share-check-", dir=item.path.parent))
+    real_dialog, window.create_file_dialog = window.create_file_dialog, save_dialog
+    count = len(control.files)
+    try:
+        choose(js, "$('more-button')", "rename-file")
+        check("the rename dialog holds the name", js("$('rename').open && $('rename-name').value") == item.path.name)
+        shoot("04a-rename")
+        js("$('rename-name').value = 'Planning 12.12'; $('rename-save').click()")
+        wait(lambda: js("$('file-name').textContent") == "Planning 12.12", 5, "new name")
+        check("the new name shows, the file's own name beside it", js("$('file-status').textContent").startswith(item.path.name)
+              and js("document.querySelector('#files li.selected .name').textContent") == "Planning 12.12")
+        open_menu(js, "$('files-button')")
+        shoot("04b-export-menu")
+        for what, name in (("share-sound", "sound"), ("share-text", "text")):
+            choose(js, "$('files-button')", "share")
+            wait(lambda: js("$('share').open"), 5, "share dialog")
+            js(f"$('share-name').value = 'Shared {name}'; $('{what}').click()")
+            shoot(f"04c-share-{name}")
+            js("$('share-go').click()")
+            wait(lambda: not js("$('share-done').hidden"), 60, "shared file")
+            check(f"the file is written ({name})", (folder / f"Shared {name}.gigaam").is_file(),
+                  js("$('share-file').textContent"))
+            shoot(f"04d-share-done-{name}")
+            js("$('share-close').click()")
+        check("the dialogs' filters are valid", all(parse_file_type(kind) for one in asked for kind in one["file_types"]))
+        lines = js("$('text').textContent")
+        for name in ("sound", "text"):
+            control.add_files([str(folder / f"Shared {name}.gigaam")])
+            wait(lambda: js("$('file-name').textContent") == f"Shared {name}", 10, "received recording")
+            wait(lambda: js("$('text').textContent") == lines, 10, "its text")
+            check(f"a received recording opens at once with the same text ({name})", js("$('text').textContent") == lines
+                  and js("$('file-status').textContent").startswith("получено файлом"))
+            check(f"the player is there only with sound ({name})",
+                  js("$('audio-bar').hidden") == (name == "text") and js("$('no-sound').hidden") == (name == "sound"))
+            shoot(f"04e-received-{name}")
+            if name == "sound":
+                js("$('audio-play').click()")
+                check("its sound plays", wait(lambda: js("filePlayer.currentTime") > 0.3, 15, "received sound"))
+                js("filePlayer.pause()")
+        check("two recordings were added", len(control.files) == count + 2)
+    finally:
+        window.create_file_dialog = real_dialog
+        for received in control.files[count:]:
+            control.remove(received.id)
+        control.rename_file(item.id, "")
+        js("document.querySelectorAll('#files li')[1].click()")
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def suggest_steps(js, control, item, shoot):
@@ -882,7 +941,9 @@ def player_steps(js, control, item, shoot):
     check("play button plays the file", js("!filePlayer.paused") and js("filePlayer.src.startsWith('http://127.0.0.1:')"))
     check("time runs in the bar", js("$('audio-time').textContent").startswith("00:01"),
           js("$('audio-time').textContent"))
-    check("the spoken word is highlighted", js("$('text').querySelectorAll('.w.now').length") == 1)
+    # The first word of the clip starts at 1.20 s, so its frame may still be to come.
+    check("the spoken word is highlighted",
+          wait(lambda: js("$('text').querySelectorAll('.w.now').length") == 1, 3, "highlighted word"))
     shoot("04f-player")
     js("$('audio-play').click()")
     wait(lambda: js("filePlayer.paused"), 5, "pause")
@@ -992,7 +1053,7 @@ def scenario(window, control, long_audio, short_audio, shoot, whisper=False, fas
         js("document.querySelectorAll('#files li')[1].click()")
         files_menu = open_menu(js, "$('files-button')")
         ids = [key for key, _ in files_menu]
-        check("the Files menu lists the formats", ids[:2] == ["out-txt", "out-timestamps"] and ids[-1] == "show-folder"
+        check("the Export menu lists the formats", ids[:2] == ["out-txt", "out-timestamps"] and ids[-1] == "share"
               and files_menu[0][1].startswith("\u2713Текст"), files_menu)
         shoot("04-files-menu")
         # Scripts sent to the page stay ASCII: pywebview on GTK cuts non-ASCII scripts short.
@@ -1004,7 +1065,7 @@ def scenario(window, control, long_audio, short_audio, shoot, whisper=False, fas
         punctuated = srt.read_text(encoding="utf-8")
         ids = [key for key, _ in open_menu(js, "$('files-button')")]
         check("the Files menu has the subtitles checkbox before the folder line",
-              ids[-2:] == ["subtitles-plain-menu", "show-folder"]
+              ids[-3:] == ["subtitles-plain-menu", "show-folder", "share"]
               and js("$('menu').querySelector('[data-item=subtitles-plain-menu]').getAttribute('aria-checked')")
               == "false", ids)
         shoot("04-files-menu-subtitles")
@@ -1035,6 +1096,7 @@ def scenario(window, control, long_audio, short_audio, shoot, whisper=False, fas
         copy_menu = menu_texts(js, "$('copy-more')")
         check("copy for an LLM in the copy menu", list(copy_menu) == ["copy-llm"], copy_menu)
         shoot("04-done")
+        share_steps(js, window, control, control.files[1], shoot)
         follow_steps(js, control.files[1], shoot)
         doubt_steps(js, control, control.files[1], shoot)
         suggest_steps(js, control, control.files[1], shoot)

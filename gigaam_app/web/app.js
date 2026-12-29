@@ -11,6 +11,8 @@ const ICONS = {
   done: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>',
   failed: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 6v7M12 17.5v.5"/></svg>',
   cancelled: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>',
+  // A recording received as a .gigaam file.
+  received: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v13M6 13l6 6 6-6"/></svg>',
   remove: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
 };
 
@@ -131,7 +133,7 @@ function updateFileItem(node, file) {
   node.title = file.path;
   const icon = node.querySelector('.state');
   icon.className = `state ${file.state}`;
-  icon.innerHTML = ICONS[file.state] || '';
+  icon.innerHTML = ICONS[file.received ? 'received' : file.state] || '';
   node.querySelector('.name').textContent = file.name;
   const running = file.state === 'running';
   node.querySelector('.detail').textContent = file.detail;
@@ -233,7 +235,8 @@ function renderMain() {
   bar.firstElementChild.style.width = `${Math.round((file.progress || 0) * 100)}%`;
   $('copy').disabled = !file.segments;
   $('copy-more').disabled = !file.segments;
-  $('files-button').hidden = !(file.outputs || []).some((item) => item.path);
+  $('files-button').hidden = !((file.state === 'done' || file.state === 'cancelled') && (file.outputs || []).length);
+  $('view-file').classList.toggle('silent-file', !file.sound);
   $('more-button').hidden = !moreItems(file).length;
   renderSpeakerSwitch(file);
   renderSpeakerLine(file);
@@ -259,7 +262,7 @@ function placeholderFor(file) {
 
 // ------------------------------------------------------------------ head menus (plan 07 G)
 // Layout A2 (owner, 2026-11-09): rare actions sit in menus that one popup (#menu) shows under
-// their button: "Копировать" (for an AI), "Файлы" (the saved files), "..." (search again,
+// their button: "Копировать" (for an AI), "Экспорт" (files for other programs and for GigaAM), "..." (rename, search again,
 // recognise again, remove), a speaker chip, a speaker name in the text, "Говорящий" on the
 // selection bar. Items: {id, label, hint, side, mark, dot (speaker number), checked (a checkbox
 // line), action, disabled}, 'sep', or {heading}.
@@ -375,11 +378,13 @@ function copyItems() {
 
 function fileItems(file) {
   // The saved files beside the audio: a tick opens one, a plus writes a format not saved yet.
-  const items = (file.outputs || []).map((item) => ({
+  // Then the one file another GigaAM opens (owner 2026-12-28: "some just to store in txt and
+  // some to actually export and be able to import in giga am").
+  const items = [{ heading: 'Для других программ' }].concat((file.outputs || []).map((item) => ({
     id: `out-${item.format}`, mark: item.path ? '\u2713' : '+', label: item.label, side: item.short,
     hint: item.path ? '' : 'создать файл',
     action: () => (item.path ? call('open_output', file.id, item.format) : call('create_output', file.id, item.format)),
-  }));
+  })));
   // The same setting as in Настройки, here beside the subtitle files (owner 2026-11-29: it was
   // "nowhere to be found on actual transcript page"); the controller rewrites this file's SRTs.
   const plain = !!(state.settings && state.settings.subtitles_without_punctuation);
@@ -387,8 +392,99 @@ function fileItems(file) {
   items.push({ id: 'subtitles-plain-menu', checked: plain, label: 'Субтитры без знаков препинания',
                hint: savedSubtitles ? 'сохранённые субтитры перезапишутся' : 'для файлов SRT',
                action: () => call('set_subtitles_without_punctuation', file.id, !plain) });
-  items.push('sep', { id: 'show-folder', label: 'Показать в папке', action: () => call('show_folder', file.id) });
+  items.push({ id: 'show-folder', label: 'Показать в папке', action: () => call('show_folder', file.id) });
+  items.push('sep', { heading: 'Чтобы открыть в GigaAM' },
+             { id: 'share', label: 'Поделиться записью...', side: 'GIGAAM',
+               hint: file.sound ? 'один файл: текст, правки, имена и звук' : 'один файл: текст, правки и имена',
+               action: () => openShare(file.id) });
   return items;
+}
+
+// ---- another name for a recording
+
+let renamingFile = null;
+
+function openRenameFile(id) {
+  const file = fileById(id);
+  if (!file) return;
+  renamingFile = id;
+  $('rename-name').value = file.name;
+  $('rename-note').textContent = `Меняется только в GigaAM. Файл на диске по-прежнему называется ${file.file_name}. `
+    + 'Пустое поле вернёт имя файла.';
+  $('rename').showModal();
+  $('rename-name').focus();
+  $('rename-name').select();
+}
+
+async function saveRenameFile() {
+  if (!renamingFile) return;
+  const id = renamingFile;
+  renamingFile = null;
+  $('rename').close();
+  await call('rename_file', id, $('rename-name').value);
+}
+
+// ---- one .gigaam file to give to somebody (controller.share_file)
+
+let sharing = null;  // {id, phase: 'ask' | 'choosing' (the system's save dialog) | 'running' | 'done'}
+
+function showSharePhase(phase) {
+  sharing.phase = phase;
+  $('share-ask').hidden = phase !== 'ask' && phase !== 'choosing';
+  $('share-go').disabled = phase === 'choosing';
+  $('share-running').hidden = phase !== 'running';
+  $('share-done').hidden = phase !== 'done';
+  $('share-title').textContent = { running: 'Готовлю файл', done: 'Файл готов' }[phase] || 'Поделиться записью';
+}
+
+async function openShare(id) {
+  const info = await call('share_info', id);
+  if (!info || $('share').open) return;
+  sharing = { id };
+  $('share-name').value = info.name;
+  $('share-size').textContent = info.size;
+  $('share-sound-box').hidden = !info.sound;
+  $('share-sound').checked = info.sound;
+  $('share-text').checked = !info.sound;
+  showSharePhase('ask');
+  $('share').showModal();
+  $('share-name').focus();
+  $('share-name').select();
+}
+
+function showShareProgress(done, total) {
+  $('share-running').querySelector('.bar div').style.width = total ? `${Math.round((done / total) * 100)}%` : '0%';
+  $('share-status').textContent = total ? `Сжимаю звук: ${clock(done)} из ${clock(total)}` : 'Сохраняю...';
+}
+
+async function startShare() {
+  if (!sharing || sharing.phase !== 'ask') return;
+  showSharePhase('choosing');
+  showShareProgress(0, 0);
+  $('share-stop').disabled = false;
+  const started = await call('share_file', sharing.id, $('share-name').value, $('share-sound').checked);
+  // The first messages may come before this answer: then the phase is already a later one.
+  if (sharing && sharing.phase === 'choosing') showSharePhase(started ? 'running' : 'ask');
+}
+
+function onShare(data) {
+  if (!sharing || sharing.id !== data.id) return;
+  if (data.phase === 'running') {
+    if (sharing.phase !== 'running') showSharePhase('running');
+    showShareProgress(data.done, data.total);
+  } else if (data.phase === 'done') {
+    $('share-file').textContent = `${data.name}\n${data.size} - ${data.with_sound ? 'текст и звук' : 'только текст'}`;
+    showSharePhase('done');
+    $('share-close').focus();
+  } else {
+    closeShare();
+    if (data.phase === 'failed') showError(data.text);
+  }
+}
+
+function closeShare() {
+  sharing = null;
+  $('share').close();
 }
 
 async function undoChange(back) {
@@ -407,6 +503,7 @@ function moreItems(file) {
   if (file.undo) items.push({ id: 'undo', label: 'Отменить', hint: file.undo, side: 'Ctrl+Z', action: () => undoChange(true) });
   if (file.redo) items.push({ id: 'redo', label: 'Вернуть', hint: file.redo, side: 'Ctrl+Shift+Z', action: () => undoChange(false) });
   if (items.length) items.push('sep');
+  items.push({ id: 'rename-file', label: 'Переименовать...', hint: 'название в GigaAM', action: () => openRenameFile(file.id) });
   const suggest = file.suggest || {};
   if (suggest.can_find) {
     items.push({ id: 'find-suggest', label: suggest.searched ? 'Искать варианты заново' : 'Найти варианты',
@@ -786,6 +883,11 @@ function stopVoice() {
   voicePlaying = false;
 }
 
+function voiceItems(fileId, speaker) {
+  const file = fileById(fileId);
+  return file && file.sound ? [voiceItem(fileId, speaker)] : [];
+}
+
 function voiceItem(fileId, speaker) {
   let number = 0;
   return { id: 'voice', icon: 'play', label: 'Послушать голос', hint: 'несколько секунд, где говорит только он(а)', keep: true,
@@ -812,7 +914,7 @@ function voiceItem(fileId, speaker) {
 }
 
 function chipItems(fileId, speaker) {
-  return [voiceItem(fileId, speaker), { id: 'rename', label: 'Переименовать...', action: () => openRename(speaker) },
+  return [...voiceItems(fileId, speaker), { id: 'rename', label: 'Переименовать...', action: () => openRename(speaker) },
           { id: 'next-turn', label: 'Следующая реплика', action: () => nextTurn(speaker) },
           ...mergeItems(fileId, speaker)];
 }
@@ -869,7 +971,7 @@ function giveItems(fileId, range, heading, except) {
 
 function turnItems(fileId, label) {
   const speaker = Number(label.dataset.speaker);
-  const items = [voiceItem(fileId, speaker), { id: 'rename', label: `Переименовать «${speakerName(fileId, speaker)}»...`,
+  const items = [...voiceItems(fileId, speaker), { id: 'rename', label: `Переименовать «${speakerName(fileId, speaker)}»...`,
                    action: () => openRename(speaker) }];
   const range = turnRange(fileId, label);
   if (range) items.push('sep', ...giveItems(fileId, range, 'Эту реплику сказал(а)', speaker));
@@ -1405,11 +1507,12 @@ let seeking = false;       // the seek bar is being dragged
 function playerFile() {
   // The file the bar is for: a finished or cancelled file on screen.
   const file = fileById(state.selected);
-  return file && (file.state === 'done' || file.state === 'cancelled') && file.segments ? file : null;
+  return file && file.sound && (file.state === 'done' || file.state === 'cancelled') && file.segments ? file : null;
 }
 
 function renderAudioBar(file) {
-  const show = !!file && (file.state === 'done' || file.state === 'cancelled') && !!file.segments;
+  const show = !!file && file.sound && (file.state === 'done' || file.state === 'cancelled') && !!file.segments;
+  $('no-sound').hidden = file.sound || !file.segments;
   $('audio-bar').hidden = !show;
   if (audio.fileId && (!show || audio.fileId !== file.id)) resetAudio();
   if (show && audio.fileId !== file.id) showTime(0, file.duration || 0);
@@ -1475,6 +1578,7 @@ function onAudioReady(data) {
 async function playFrom(seconds, stopAt) {
   // Play the shown file from a time; stopAt (seconds) pauses there (a selection).
   stopPlaying();  // the fix dialog's clip
+  if (!playerFile()) return;
   if (!(await loadAudio(false))) return;
   audio.stopAt = stopAt === undefined ? null : stopAt;
   try {
@@ -1624,6 +1728,10 @@ function openFix(reread) {
   $('fix-note').textContent = whisperInstalled() ? ''
     : 'Whisper не скачана: её можно скачать в настройках. Она лучше пишет английские термины.';
   $('fix-reread').disabled = false;
+  // A received recording without sound: only the text by hand.
+  const silent = !(fileById(fileId) || {}).sound;
+  $('fix-play').hidden = silent;
+  $('fix-reread-box').hidden = silent;
   $('fix').showModal();
   if (reread) startReread();
   else $('fix-text').focus();
@@ -1953,6 +2061,7 @@ function apply(message) {
     case 'lines_reset': state.lines.set(data.id, []); if (state.selected === data.id) drawLines(data.id); break;
     case 'lines_changed': refreshLines(data.id); break;
     case 'audio_ready': onAudioReady(data); break;
+    case 'share': onShare(data); break;
     case 'reading': onReading(data); break;
     case 'line': onLine(data); break;
     default: break;
@@ -2195,6 +2304,26 @@ $('fix').addEventListener('click', (event) => {
   if (event.target !== $('fix') || !pressedOutside || !outsideFixBox(event)) return;
   const edited = $('fix-text').value.trim().split(/\s+/).join(' ') !== fix.current;
   if (!edited) $('fix').close();
+});
+
+$('rename-cancel').addEventListener('click', () => $('rename').close());
+$('rename-save').addEventListener('click', saveRenameFile);
+$('rename-name').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); saveRenameFile(); }
+});
+$('share-cancel').addEventListener('click', closeShare);
+$('share-go').addEventListener('click', startShare);
+$('share-name').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); startShare(); }
+});
+$('share-stop').addEventListener('click', () => { $('share-stop').disabled = true; call('cancel_share'); });
+$('share-folder').addEventListener('click', () => call('show_shared'));
+$('share-close').addEventListener('click', closeShare);
+$('share').addEventListener('cancel', (event) => {
+  // Esc: while the file is being made only "Остановить" ends it.
+  event.preventDefault();
+  if (sharing && (sharing.phase === 'choosing' || sharing.phase === 'running')) return;
+  closeShare();
 });
 
 $('confirm-close-no').addEventListener('click', () => $('confirm-close').close());

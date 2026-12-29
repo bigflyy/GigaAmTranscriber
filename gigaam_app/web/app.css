@@ -364,9 +364,9 @@ button.small { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 7p
 @media (prefers-reduced-motion: reduce) { .text .spk.flash { animation: none; background: var(--accent-soft); } }
 #speaker-count { min-width: 0; width: auto; height: 28px; padding: 0 6px; border-radius: 6px; font: inherit; margin-left: 6px; }
 #speaker-search .inline { display: flex; align-items: center; margin-bottom: 10px; }
-#speaker-name { width: 100%; margin-bottom: 6px; padding: 7px 9px; font: inherit; border: 1px solid var(--card-line);
+#speaker-name, .wide-input { width: 100%; margin-bottom: 6px; padding: 7px 9px; font: inherit; border: 1px solid var(--card-line);
   border-radius: 8px; background: var(--card); color: var(--text); }
-#speaker-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#speaker-name:focus-visible, .wide-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .check-line { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .check-line input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 .check-line.off { opacity: 0.5; }
@@ -512,6 +512,14 @@ input[type="number"] { width: 72px; }
 .dialog h2 { font-size: 17px; margin-bottom: 10px; }
 .dialog p { margin-bottom: 10px; white-space: pre-wrap; }
 .dialog .bar { margin: 6px 0 8px; }
+#share .wide-input { margin: 4px 0 12px; }
+.share-what { flex: 1; }
+.dialog .share-note { margin-top: 12px; }
+#share-file { font-weight: 600; overflow-wrap: anywhere; }
+#rename-note { overflow-wrap: anywhere; }
+.no-sound { padding: 12px 24px; border-top: 1px solid var(--line); font-size: 13px; }
+/* A received recording without sound: nothing that plays or listens again. */
+.silent-file #sel-play, .silent-file #sel-from, .silent-file #sel-reread, .silent-file #sg-play { display: none; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 
 .toast {

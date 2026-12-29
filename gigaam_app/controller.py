@@ -26,19 +26,21 @@ import tempfile
 import threading
 import time
 
-from . import audio as audio_module, catalog, config, diarize, faster_whisper_model, fix
+from . import audio as audio_module, catalog, config, diarize, faster_whisper_model, fix, share
 from .audio import wav_clip
 from .audio_server import AudioServer
 from .engine import DEFAULT_MODEL, MODELS, Transcript
 from .history import Entry, new_key
-from .outputs import FORMATS, SUBTITLE_FORMATS, llm_text, plain_text, timestamped_text, write_outputs
+from .outputs import FORMATS, SUBTITLE_FORMATS, llm_text, output_paths, plain_text, timestamped_text, write_outputs
 from .paths import downloads_dir, ffmpeg_executable
 from .undo import Snapshot, UndoStack
 from .voices import phrases
 
 MEDIA_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".opus", ".flac", ".aac", ".wma", ".mp4", ".mkv",
                   ".mov", ".avi", ".webm"}
-FILE_DIALOG_TYPES = ("Аудио и видео (" + ";".join("*" + suffix for suffix in sorted(MEDIA_SUFFIXES)) + ")",
+# pywebview takes only letters and spaces before the bracket.
+FILE_DIALOG_TYPES = ("Аудио и видео или записи GigaAM ("
+                     + ";".join("*" + suffix for suffix in [*sorted(MEDIA_SUFFIXES), share.SUFFIX]) + ")",
                      "Все файлы (*.*)")
 
 DEVICES = (("Auto", "Авто"), ("GPU", "Видеокарта"), ("CPU", "Процессор"))
@@ -247,6 +249,18 @@ class QueuedFile:
     edits: int = 0               # how many times its text was changed in the window (plan 03, 06)
     changes: UndoStack = field(default_factory=UndoStack)  # for undo and redo, not kept after closing
     speaker_error: str = ""      # why the last speaker search failed (plan 07), shown under the text
+    title: str = ""              # the name the user gave it; empty: the file's own name
+    received: str = ""           # it came as a .gigaam file (share.py): what tells it from others
+    sound: Path = None           # the sound of a received recording; None: the file had only text
+
+    @property
+    def name(self):
+        return self.title or self.path.name
+
+    @property
+    def audio_path(self):
+        """The file to play and to read again, or None when a received recording has no sound."""
+        return self.sound if self.received else self.path
 
 
 class Controller:
@@ -309,6 +323,9 @@ class Controller:
         self.audio_copies = {}       # source Path -> playable copy Path
         self.audio_jobs = {}         # source Path -> running ffmpeg process
         self.probe_jobs = queue.Queue()
+        self.sharing = None          # the .gigaam file being written (dict), see share_file
+        self.shared = None           # the .gigaam file written last
+        self.share_thread = None
         self.startup_error = ""
         try:
             self.settings = config.load(settings_path)
@@ -365,12 +382,13 @@ class Controller:
                         "path": str(item.written[fmt]) if fmt in item.written else None}
                        for fmt, short, label in OUTPUT_CHIPS]
         return {
-            "id": item.id, "name": item.path.name, "path": str(item.path), "state": item.state,
+            "id": item.id, "name": item.name, "path": str(item.path), "state": item.state,
+            "file_name": item.path.name, "received": bool(item.received), "sound": item.audio_path is not None,
             "detail": self._detail(item), "status": self._status(item), "model": self._model_name(item),
             "progress": item.progress, "segments": len(item.segments), "outputs": outputs,
             "duration": item.duration,
             "cancelling": item.cancelling, "can_cancel": item.state == RUNNING and not item.cancelling,
-            "can_retry": item.state in (DONE, CANCELLED, FAILED), "can_remove": item.state != RUNNING,
+            "can_retry": item.state in (DONE, CANCELLED, FAILED) and not item.received, "can_remove": item.state != RUNNING,
             "suggest": self._suggest_view(item),
             "speakers": self._speakers_view(item),
             "undo": item.changes.made[-1].what if item.changes.made else None,
@@ -395,6 +413,8 @@ class Controller:
         model = f", {catalog.model_label(item.model)}" if item.model else ""
         if item.state == WAITING:
             return length + "в очереди"
+        if item.received:
+            return length + "получено"
         if item.state == DONE:
             return length + ("готово" if item.segments else "речь не найдена") + model
         if item.state == CANCELLED:
@@ -428,11 +448,15 @@ class Controller:
             return "Ошибка: " + item.error
         result = item.result
         length = duration_text(result.audio_seconds) if result else ""
+        if item.received:
+            return f"получено файлом - {length}" + (", распознано не до конца" if item.state == CANCELLED else "")
+        if item.title:
+            length = f"{item.path.name} - {length}"
         if item.state == CANCELLED:
             if not item.segments:
                 return "Отменено до первого фрагмента, файлы не созданы."
             done = item.segments[-1].end
-            return f"Отменено на {duration_text(done)} из {length}, готовые фрагменты сохранены."
+            return f"Отменено на {duration_text(done)} из {duration_text(result.audio_seconds)}, готовые фрагменты сохранены."
         if not item.segments:
             return f"{length} - речь не найдена, файлы не созданы."
         parts = [length]
@@ -509,8 +533,10 @@ class Controller:
         with self.lock:
             first = not self.ready_called
             if first:
+                shared = [path for path in self.initial_files if Path(path).suffix.lower() == share.SUFFIX]
                 for path in self.initial_files:
-                    self._add(Path(path))
+                    if path not in shared:
+                        self._add(Path(path))
             snapshot = {"seq": self.seq, "files": [self._file_view(item) for item in self.files],
                         "engine": dict(self.engine), "settings": self._settings_view(), "options": self._options()}
             self.ready_called = True
@@ -523,11 +549,15 @@ class Controller:
                 if not (self._model_installed("Whisper") or self._model_installed(catalog.FAST_WHISPER_MODEL.key)):
                     self.worker.jobs.put(("whisper_gpu",))
                 self._pump()
+                if shared:   # "open with" a received recording; its sound may take a while
+                    threading.Thread(target=self.add_files, args=(shared,), daemon=True, name="gigaam-open").start()
             return snapshot
 
     def add_files(self, paths):
         """Add files (or the media files directly inside dropped folders). Files without
-        sound are not added; one notice names them. Returns how many were added."""
+        sound are not added; one notice names them. A .gigaam file is a finished recording from
+        somebody else: it opens at once. Returns how many were added."""
+        shared = []          # .gigaam files
         candidates = []      # (path, needs the sound check): folder contents pass by extension
         missing = []
         empty_folders = []
@@ -539,8 +569,13 @@ class Controller:
                 children = [child for child in sorted(path.iterdir())
                             if child.is_file() and child.suffix.lower() in MEDIA_SUFFIXES]
                 candidates.extend((child, False) for child in children)
-                if not children:
+                records = [child for child in sorted(path.iterdir())
+                           if child.is_file() and child.suffix.lower() == share.SUFFIX]
+                shared.extend(records)
+                if not children and not records:
                     empty_folders.append(path.name)
+            elif path.is_file() and path.suffix.lower() == share.SUFFIX:
+                shared.append(path)
             elif path.is_file():
                 candidates.append((path, True))
             else:
@@ -557,6 +592,8 @@ class Controller:
         if refused:
             notes.append(refused_text(refused))
         notes.extend(f"В папке нет аудио и видео: {name}" for name in empty_folders)
+        received = [self._receive(path.resolve(), notes) for path in shared]
+        received = [item for item in received if item is not None]
 
         added = 0
         with self.lock:
@@ -569,10 +606,74 @@ class Controller:
             if added:
                 self._forget_declined()
                 self._pump()
+            if added or received:
                 self._emit_files()
                 # Plan 07 H3: the page shows the first added file at once, also when it waits.
-                self._emit("added", {"id": self.files[first].id})
-        return added
+                # A received recording goes first: it can be read right away.
+                shown = next((item for item in received if item in self.files), None)
+                if shown is None and added:
+                    shown = self.files[first]
+                if shown is not None:
+                    self._emit("added", {"id": shown.id})
+        return added + len(received)
+
+    def _receive(self, path, notes):
+        """Open a .gigaam file: the new item, or the one already in the list when the same
+        recording was opened before (its edits stay). None, with a note, when it cannot be."""
+        key = new_key()
+        sound = None
+        try:
+            found = share.read(path)
+            with self.lock:
+                known = next((item for item in self.files if item.received == found.digest), None)
+                # The same text sent again with the sound that was missing gives the sound to it.
+                has_sound_already = known is not None and known.sound is not None and known.sound.is_file()
+                if known is not None and (has_sound_already or not found.sound):
+                    return known
+            if found.sound:
+                if self.history is None:
+                    raise share.ShareError("некуда сохранить звук")
+                if known is not None:
+                    key = known.saved_as or key
+                sound = self.history.sound_path(key)
+                share.unpack_sound(path, found.sound, sound)
+        except share.ShareError as error:
+            notes.append(f"Не удалось открыть {path.name}: {error}")
+            return None
+        with self.lock:
+            if known is None:
+                again = next((item for item in self.files if item.received == found.digest), None)
+                if again is not None:         # dropped twice: the other one was faster
+                    if sound is not None:
+                        sound.unlink(missing_ok=True)
+                    return again
+            else:
+                if known not in self.files:   # removed while the sound was unpacked
+                    sound.unlink(missing_ok=True)
+                    return None
+                known.sound = sound
+                self._remember(known)
+                return known
+            result = found.transcript
+            result.source = str(self._received_source(path))
+            item = QueuedFile(id=str(next(self.ids)), path=path, state=found.state, duration=found.duration,
+                              progress=1.0, segments=result.segments, speech_seconds=result.speech_seconds,
+                              result=result, model=result.model, title=found.name, received=found.digest,
+                              sound=sound, saved_as=key)
+            self.files.append(item)
+            self._remember(item)
+            return item
+
+    @staticmethod
+    def _received_source(path):
+        """The name the text files of a received recording are made from, beside the .gigaam file.
+        Not its own: talk.gigaam lies easily beside the user's talk.m4a and talk-transcript.txt."""
+        number, source = 1, path.with_name(f"{path.stem} (получено){path.suffix}")
+        while any(name.exists() for partial in (False, True)
+                  for name in output_paths(source, FORMATS, partial=partial).values()):
+            number += 1
+            source = path.with_name(f"{path.stem} (получено {number}){path.suffix}")
+        return source
 
     def _add(self, path):
         path = path.resolve()
@@ -606,9 +707,9 @@ class Controller:
     def retry(self, file_id):
         with self.lock:
             item = self._find(file_id)
-            if item is None or item.state not in (DONE, CANCELLED, FAILED):
+            if item is None or item.state not in (DONE, CANCELLED, FAILED) or item.received:
                 return False
-            fresh = QueuedFile(id=item.id, path=item.path, duration=item.duration,
+            fresh = QueuedFile(id=item.id, path=item.path, duration=item.duration, title=item.title,
                                saved_as=item.saved_as, saved_at=item.saved_at)
             self.files[self.files.index(item)] = fresh
             self._forget_declined()
@@ -672,6 +773,11 @@ class Controller:
             item = self._find(file_id)
             if item is None or item.result is None or not item.result.segments or fmt not in FORMATS:
                 return False
+            if item.received and fmt not in item.written:
+                [there] = output_paths(item.result.source, [fmt], partial=item.result.cancelled).values()
+                if there.exists():   # made by somebody else since this recording was opened
+                    self._notice(f"Файл уже есть: {there.name}")
+                    return False
             # Written under the lock, as in _write_again: a change made meanwhile (an undo) would
             # not reach this file, because it is not in item.written yet.
             try:
@@ -686,7 +792,7 @@ class Controller:
         return True
 
     def set_subtitles_without_punctuation(self, file_id, on):
-        """The checkbox in a file's "Файлы" menu (owner 2026-11-29: the option was "nowhere to be
+        """The checkbox in a file's "Экспорт" menu (owner 2026-11-29: the option was "nowhere to be
         found on actual transcript page"). It is the same setting as in Настройки, so it also
         counts for later files; this file's saved SRT files are written again at once, so the
         change shows in them. False when they could not be written."""
@@ -710,6 +816,133 @@ class Controller:
             self._emit_file(item)
         return True
 
+    # ------------------------------------------------------------------ sharing and renaming (plan 13)
+
+    def rename_file(self, file_id, name):
+        """Another name in the window for a file; empty: its own name again. The file on the disk
+        keeps its name, so nothing that points to it breaks."""
+        with self.lock:
+            item = self._find(file_id)
+            if item is None:
+                return False
+            name = share.clean_name(name)
+            if not name and item.received:
+                name = item.path.stem
+            item.title = "" if name == item.path.name else name
+            if item.state in (DONE, CANCELLED):
+                self._remember(item)
+            self._emit_file(item)
+            return True
+
+    def share_info(self, file_id):
+        """What the "Поделиться" dialog shows: {"name", "sound" (it can be sent), "size" (text)}."""
+        with self.lock:
+            item = self._fixable(file_id)
+            path = item.audio_path
+            seconds = item.duration or item.result.audio_seconds
+            name = item.title or item.path.stem
+            received = bool(item.received)
+        there = path is not None and Path(path).is_file()
+        size = Path(path).stat().st_size if there and received else seconds * audio_module.OPUS_BYTES_PER_SECOND
+        return {"name": name, "sound": there, "size": "меньше 1 МБ" if size < 1024 ** 2 else f"около {size_text(size)}"}
+
+    def folder_of(self, file_id):
+        """The folder of a file, where its .gigaam file is offered to go; empty when it is gone."""
+        with self.lock:
+            item = self._find(file_id)
+            folder = item.path.parent if item is not None else None
+        return str(folder) if folder is not None and folder.is_dir() else ""
+
+    def share_file(self, file_id, target, name, with_sound):
+        """Write a finished recording into one .gigaam file (share.py) on a thread. "share"
+        messages follow: {"id", "phase": "running" ("done", "total" in seconds), "done" ("name",
+        "size"), "failed" ("text") or "stopped"}."""
+        target = Path(target)
+        with self.lock:
+            item = self._fixable(file_id)
+            if self.sharing is not None:
+                raise ValueError("Другой файл ещё готовится")
+            sound = self._sound_of(item) if with_sound else None
+            # The text as it is now; later edits do not go into the file.
+            text = share.text_data(name or item.title or item.path.stem, item.state, item.duration, item.result)
+            self.sharing = {"id": item.id, "target": target, "process": None, "stop": False}
+            job = self.sharing
+            total = item.duration or item.result.audio_seconds
+            ready = bool(item.received)
+        self.share_thread = threading.Thread(target=self._write_shared, args=(job, text, sound, ready, total),
+                                             daemon=True, name="gigaam-share")
+        self.share_thread.start()
+        return True
+
+    def _write_shared(self, job, text, sound, ready, total):
+        """ready: the sound is compressed already (a received recording)."""
+        folder = None
+        answer = {"phase": "stopped"}
+        try:
+            if sound is not None and not ready:
+                folder = Path(tempfile.mkdtemp(prefix="gigaam-share-"))
+                sound = self._compress(job, sound, folder, total)
+            if not job["stop"]:
+                share.write(job["target"], text, sound, stop=lambda: job["stop"])
+                answer = {"phase": "done", "name": job["target"].name, "size": size_text(job["target"].stat().st_size),
+                          "with_sound": sound is not None}
+                if job["target"].stat().st_size < 1024 ** 2:
+                    answer["size"] = "меньше 1 МБ"
+        except share.Stopped:
+            pass
+        except Exception as error:   # full disk, no rights, ffmpeg: the dialog says it
+            if not job["stop"]:
+                answer = {"phase": "failed", "text": f"Не удалось сохранить файл: {error}"}
+        finally:
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
+            with self.lock:
+                self.sharing = None
+                self.shared = job["target"] if answer["phase"] == "done" else None
+                self._emit("share", {"id": job["id"], **answer})
+
+    def _compress(self, job, sound, folder, total):
+        """The sound as Opus, with "share" messages on the way; None when stopped."""
+        target = folder / share.SOUND
+        with self.lock:
+            if job["stop"]:
+                return None
+            process = job["process"] = audio_module.start_playable_copy(sound, target, progress=True)
+        errors = []
+        reader = threading.Thread(target=lambda: errors.append(process.stderr.read()), daemon=True)
+        reader.start()
+        for line in process.stdout:
+            match = re.match(rb"out_time_us=(\d+)", line)
+            if match:
+                self._emit_locked("share", {"id": job["id"], "phase": "running", "total": total,
+                                            "done": min(int(match.group(1)) / 1e6, total)})
+        code = process.wait()
+        reader.join(5)
+        if job["stop"]:
+            return None
+        if code == 0 and target.is_file() and target.stat().st_size:
+            return target
+        lines = (errors[0] if errors else b"").decode("utf-8", "replace").strip().splitlines()
+        raise RuntimeError(lines[-1] if lines else f"ffmpeg {code}")
+
+    def cancel_share(self):
+        with self.lock:
+            job = self.sharing
+            if job is None:
+                return False
+            job["stop"] = True
+            process = job["process"]
+        if process is not None:
+            process.kill()
+        return True
+
+    def show_shared(self):
+        """Show the file written last in its folder."""
+        if self.shared is None or not self.shared.is_file():
+            return False
+        self.show_in_folder(self.shared)
+        return True
+
     # ------------------------------------------------------------------ fixing a selected part (plan 03)
 
     def _fixable(self, file_id, first=None, last=None):
@@ -722,6 +955,12 @@ class Controller:
             fix.check_selection(item.segments, tuple(first), tuple(last))
         return item
 
+    @staticmethod
+    def _sound_of(item):
+        if item.audio_path is None:
+            raise ValueError("В этой записи только текст, без звука")
+        return item.audio_path
+
     def audio(self, file_id, convert=False):
         """Where the page's player gets a file's sound (plan 05 A2):
         {"id", "url", "preparing"}. The original file when its format plays in the window,
@@ -729,9 +968,9 @@ class Controller:
         that copy is being made, url is None and an "audio_ready" message follows."""
         with self.lock:
             item = self._find(file_id)
-            if item is None or not Path(item.path).is_file():
+            if item is None or item.audio_path is None or not Path(item.audio_path).is_file():
                 return None
-            path = Path(item.path)
+            path = Path(item.audio_path)
             if not convert and path.suffix.lower() in audio_module.PLAYABLE_SUFFIXES:
                 return {"id": item.id, "url": self.audio_server.register(path), "preparing": False}
             if path in self.audio_copies:
@@ -795,7 +1034,7 @@ class Controller:
         with self.lock:
             item = self._fixable(file_id, first, last)
             start, end = fix.play_range(item.segments, tuple(first), tuple(last), item.result.audio_seconds)
-            path = item.path
+            path = self._sound_of(item)
         try:
             data = wav_clip(path, start, end - start)
         except (OSError, RuntimeError) as error:
@@ -809,7 +1048,7 @@ class Controller:
         with self.lock:
             item = self._fixable(file_id)
             found = phrases(item.segments, int(speaker))
-            path = item.path
+            path = self._sound_of(item)
         if not found:
             raise ValueError("Этого говорящего уже нет")
         start, end, text = found[int(number) % len(found)]
@@ -855,7 +1094,7 @@ class Controller:
                            "context": [fix.word_at(segments, position) for position in context],
                            "selected": (context.index(first), context.index(last)),
                            "current": fix.selected_text(segments, first, last)}
-            self.worker.jobs.put(("reread", request, item.path, windows, engines, self.settings.engine_device,
+            self.worker.jobs.put(("reread", request, self._sound_of(item), windows, engines, self.settings.engine_device,
                                   self.settings.cpu_threads, self.settings.language, terms or None))
             return {"request": request, "current": self.rereading["current"],
                     "models": [{"key": key, "title": catalog.model_title(key)} for key in models],
@@ -997,6 +1236,8 @@ class Controller:
         of 11 (half-Latin words like "Lнt 4."), so CTC is not asked.
         Whisper on the processor is faster-whisper when Настройки choose it and it is
         downloaded (plan 08 C2); on a video card it stays whisper.cpp."""
+        if item.audio_path is None:
+            return []
         if self._own_model(item) == "Whisper":
             wanted = DEFAULT_MODEL
         elif self._fast_search(item):
@@ -1049,7 +1290,7 @@ class Controller:
         places = sum(1 for word in words if word.suggestions)
         if places:
             text = f"Другие модели предлагают варианты: {places} {places_word(places)}"
-        elif not can_find and doubtful and self._own_model(item) != "Whisper":
+        elif not can_find and doubtful and item.audio_path is not None and self._own_model(item) != "Whisper":
             text = "Варианты для сомнительных слов предлагает Whisper: его можно скачать в Настройках"
         elif searched and doubtful:
             text = "Другие модели не предлагают других вариантов"
@@ -1183,7 +1424,7 @@ class Controller:
             search["parts"] = parts
             search["request"] = next(self.suggest_ids)
             more = tuple((part["windows"], part["language"]) for part in parts[1:])
-            self.worker.jobs.put(("suggest", search["request"], item.path, first["windows"], search["models"],
+            self.worker.jobs.put(("suggest", search["request"], item.audio_path, first["windows"], search["models"],
                                   self.settings.engine_device, self.settings.cpu_threads,
                                   first["language"], self.settings.terms or None, more))
             self._emit_file(item)
@@ -1271,7 +1512,7 @@ class Controller:
             self._write_llm_again(item)
             self._remember(item)
         else:
-            self._notice(f"Не удалось найти варианты для {item.path.name}: {error}")
+            self._notice(f"Не удалось найти варианты для {item.name}: {error}")
         self._emit_file(item)
 
     def _suggest_event(self, kind, request, *args):
@@ -1404,7 +1645,7 @@ class Controller:
             return {**view, "text": "Не удалось определить говорящих: " + item.speaker_error, "can_find": True,
                     "error": True}
         text = "Найдено: " + speakers_text(len(view["list"])) if names else ""
-        return {**view, "text": text, "can_find": True}
+        return {**view, "text": text, "can_find": item.audio_path is not None}
 
     @staticmethod
     def _speaker_shares(item):
@@ -1425,6 +1666,7 @@ class Controller:
         count: the number of speakers when the user knows it, None (or 0) to find it."""
         with self.lock:
             item = self._fixable(file_id)
+            self._sound_of(item)
             count = int(count) if count else None
             if count is not None and not 1 <= count <= MAX_SPEAKERS:
                 raise ValueError(f"Число говорящих: от 1 до {MAX_SPEAKERS}")
@@ -1561,7 +1803,7 @@ class Controller:
                               "count": entry["count"], "done": 0, "total": 0, "since": None,
                               "loading": False, "cancelling": False}
             self.worker.cancel.clear()
-            self.worker.jobs.put(("diarize", request, item.path, self.settings.engine_device,
+            self.worker.jobs.put(("diarize", request, item.audio_path, self.settings.engine_device,
                                   self.settings.cpu_threads, entry["count"]))
             self._emit_file(item)
             self._emit_files()  # waiting files now say they wait for the speakers
@@ -1603,7 +1845,7 @@ class Controller:
                 self._write_again(item)
             elif current and error:
                 item.speaker_error = error
-                self._notice(f"Не удалось определить говорящих в {item.path.name}: {error}")
+                self._notice(f"Не удалось определить говорящих в {item.name}: {error}")
             if current:
                 self._emit_file(item)
             self._emit_files()
@@ -1812,16 +2054,18 @@ class Controller:
             waiting = sum(1 for item in self.files if item.state == WAITING)
             parts = []
             if self.running is not None:
-                parts.append(f"Идёт распознавание файла {self.running.path.name}. "
+                parts.append(f"Идёт распознавание файла {self.running.name}. "
                              "Оно остановится; текст, распознанный до этого, сохранится.")
             if self.downloading:
                 parts.append(f"Идёт скачивание модели {catalog.model_label(self.downloading)}. "
                              "Скачанная часть останется, в следующий раз скачивание продолжится.")
             if self.diarizing is not None:
                 item = self._find(self.diarizing["id"])
-                name = item.path.name if item is not None else ""
+                name = item.name if item is not None else ""
                 parts.append(f"Идёт определение говорящих в файле {name}. Оно остановится, "
                              "текст останется без говорящих.")
+            if self.sharing is not None:
+                parts.append(f"Готовится файл {self.sharing['target'].name}. Он не будет сохранён.")
             if not parts:
                 return None
             if waiting:
@@ -1840,6 +2084,8 @@ class Controller:
     def close(self):
         """The window is closing: stop whatever runs; partial text of a running file is saved."""
         self.worker.cancel.set()
+        if self.cancel_share():
+            self.share_thread.join(5)  # it deletes its unfinished files
         self._close_audio()
 
     # ------------------------------------------------------------------ history
@@ -1854,7 +2100,8 @@ class Controller:
                 progress=1.0 if entry.state == DONE else 0.0, segments=list(entry.transcript.segments),
                 speech_seconds=entry.speech_seconds, result=entry.transcript, written=dict(entry.written),
                 elapsed=entry.elapsed, formats=list(entry.written), saved_as=entry.key, saved_at=entry.saved_at,
-                model=entry.transcript.model))
+                model=entry.transcript.model, title=entry.title, received=entry.received,
+                sound=entry.sound if entry.sound is not None and entry.sound.is_file() else None))
 
     def _remember(self, item):
         """Save a finished file for the next sessions; a file that ended with nothing to show
@@ -1868,7 +2115,8 @@ class Controller:
             return
         entry = Entry(key=item.saved_as or new_key(), path=item.path, state=item.state, transcript=item.result,
                       written=dict(item.written), duration=item.duration, elapsed=item.elapsed,
-                      speech_seconds=item.speech_seconds, saved_at=item.saved_at)
+                      speech_seconds=item.speech_seconds, saved_at=item.saved_at, title=item.title,
+                      received=item.received, sound=item.sound)
         try:
             self.history.save(entry)
         except OSError as error:
@@ -1889,6 +2137,10 @@ class Controller:
 
     def _find(self, file_id):
         return next((item for item in self.files if item.id == str(file_id)), None)
+
+    def _emit_locked(self, kind, data):
+        with self.lock:
+            self._emit(kind, data)
 
     def _notice_locked(self, text):
         with self.lock:
