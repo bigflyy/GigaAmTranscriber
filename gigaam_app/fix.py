@@ -423,7 +423,7 @@ def drop_suggestion(segments, position, index):
     word.suggestions = offers or None
 
 
-def _drop_reaching(segments, first):
+def drop_reaching(segments, first):
     """Before words from first on are replaced: offers on earlier words that would
     replace some of them no longer fit the text and are dropped."""
     position, distance = first, 0
@@ -450,7 +450,7 @@ def replace_words(segments, first, last, new_words):
     Returns the indices of the changed segments.
     """
     check_selection(segments, first, last)
-    _drop_reaching(segments, tuple(first))
+    drop_reaching(segments, tuple(first))
     speaker = segments[first[0]].words[first[1]].speaker
     for word in new_words:
         if word.speaker is None:

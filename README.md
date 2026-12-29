@@ -21,14 +21,14 @@ and about 25 s on the CPU; see [BENCHMARK.md](BENCHMARK.md).
 
 ## Downloads
 
-- **Windows:** [`GigaAmTranscriber-v0.10.0-windows-x64.zip`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+- **Windows:** [`GigaAmTranscriber-v0.11.0-windows-x64.zip`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
   (about 600 MB, 920 MB unpacked). Unzip it anywhere and run `GigaAmTranscriber.exe`.
   No Python, CUDA or FFmpeg is needed; GigaAM v4 RNNT is inside (GigaAM v4 CTC, the GigaAM v3
   models and Whisper are downloads of 425-547 MB the first time one is chosen).
-- **Ubuntu 24.04 or later:** [`GigaAmTranscriber-v0.10.0-ubuntu-x64.deb`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+- **Ubuntu 24.04 or later:** [`GigaAmTranscriber-v0.11.0-ubuntu-x64.deb`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
   (about 540 MB). Open it and press Install: it installs FFmpeg and WebKitGTK by itself and adds the
   app to the menu and `gigaam-cli` to the command line.
-- **Other Linux:** [`GigaAmTranscriber-v0.10.0-linux-x64.tar.gz`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+- **Other Linux:** [`GigaAmTranscriber-v0.11.0-linux-x64.tar.gz`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
   (about 530 MB, 880 MB unpacked). Unpack it and run `./GigaAmTranscriber/GigaAmTranscriber`.
   GigaAM and Whisper run on a separate video card (NVIDIA, AMD) through Vulkan, else on the CPU;
   only the RTX 4070 was tested. The system must have glibc 2.39 or newer (Ubuntu 24.04,
@@ -76,7 +76,7 @@ Results are saved beside the source file:
 | `json` | `name-transcript.json` | segments and every word with its start and end time and the model's confidence (0 to 1) |
 | `llm` | `name-transcript-llm.txt` | text to paste into a chat with an AI: a note on the marks, then the text with doubtful words marked as `word[?66%]` (below the dotted threshold), and both versions `{GigaAM v3 RNNT: ... \| Whisper ...: ...}` where another model heard otherwise |
 
-TXT and timestamped TXT are on by default; **Файлы** above the text opens the saved
+TXT and timestamped TXT are on by default; **Экспорт** above the text opens the saved
 ones and writes the other formats from the text already recognised. **Настройки** (bottom left)
 chooses the formats, the model (GigaAM v4 RNNT by default; GigaAM v4 CTC, GigaAM v3 RNNT
 and CTC, or Whisper), the device (Авто,
@@ -92,6 +92,14 @@ wavy: likely wrong; hover a word for the number); the **Сомнения** switc
 the text hides the marks, and **Настройки** can colour every word from green to
 red by confidence instead. **Копировать** copies the text as shown; its arrow offers
 **Копировать для ИИ**, the text in the `llm` format, ready to paste into a chat with an AI model.
+
+**Экспорт** -> **Поделиться записью...** saves a finished recording as one `.transcript` file for
+another person: the text with your corrections, the speaker names, the word times and marks,
+and, if you want, the sound compressed for speech (a 2 h recording: about 30 MB; the text
+alone: under 1 MB). It does not contain the folders of your computer. They drop it onto their GigaAM
+window (or use **+ Добавить**), and it opens at once, without recognising anything again.
+**...** -> **Переименовать...** gives a recording another name in the list; the file on the
+disk keeps its own.
 
 The **Говорящие** switch above the text finds who speaks when (on a file without
 speakers it asks how many people talk, if known) and then shows or hides the names; the

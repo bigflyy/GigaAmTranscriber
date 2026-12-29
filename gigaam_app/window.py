@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 
-from . import __version__
+from . import __version__, share
 from .controller import FILE_DIALOG_TYPES, Controller
 from .history import History
 from .paths import downloads_dir, history_dir
@@ -322,8 +322,8 @@ class Api:
     def take_suggestion(self, file_id, position, index):
         return self._controller.take_suggestion(file_id, position, index)
 
-    def leave_suggestion(self, file_id, position, index):
-        return self._controller.leave_suggestion(file_id, position, index)
+    def leave_suggestion(self, file_id, position, index, more=False):
+        return self._controller.leave_suggestion(file_id, position, index, more)
 
     def find_speakers(self, file_id, count=None):
         return self._controller.find_speakers(file_id, count)
@@ -342,6 +342,43 @@ class Api:
 
     def merge_speakers(self, file_id, source, target):
         return self._controller.merge_speakers(file_id, source, target)
+
+    def voice(self, file_id, speaker, number=0):
+        return self._controller.voice(file_id, speaker, number)
+
+    def undo(self, file_id):
+        return self._controller.undo(file_id)
+
+    def redo(self, file_id):
+        return self._controller.redo(file_id)
+
+    def rename_file(self, file_id, name):
+        return self._controller.rename_file(file_id, name)
+
+    def share_info(self, file_id):
+        return self._controller.share_info(file_id)
+
+    def share_file(self, file_id, name, with_sound):
+        """Ask where to save, then write the .transcript file; False when the user closed the dialog."""
+        import webview
+        chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, directory=self._controller.folder_of(file_id),
+                                                 save_filename=share.file_name(name),
+                                                 file_types=(f"Запись с текстом (*{share.SUFFIX})",))
+        if not chosen:
+            return False
+        target = Path(chosen if isinstance(chosen, str) else chosen[0])
+        asked = sys.platform == "win32"  # Windows asks before replacing a file; pywebview's GTK dialog does not
+        if target.suffix.lower() != share.SUFFIX:
+            target, asked = target.with_name(target.name + share.SUFFIX), False
+        if not asked:
+            target = share.free_path(target)
+        return self._controller.share_file(file_id, target, name, with_sound)
+
+    def cancel_share(self):
+        return self._controller.cancel_share()
+
+    def show_shared(self):
+        return self._controller.show_shared()
 
     def set_settings(self, change):
         return self._controller.set_settings(change)
@@ -387,6 +424,84 @@ class Sender(threading.Thread):
                 return
 
 
+# ---------------------------------------------------------------------- proxy
+
+def ignore_system_proxy(window):
+    """Linux: the window connects directly, whatever proxy the system has. Call before webview.start.
+
+    The page's only connection is to the app's own sound server on 127.0.0.1. WebKitGTK sends
+    even that through the system proxy unless the proxy's skip list covers it, and VPN programs
+    write the list in forms GNOME does not understand (FlClash: "127.*"), so the proxy answered
+    502 and nothing played. WebView2 (Chromium) never uses a proxy for 127.0.0.1. Downloads
+    are made by Python, not by the page, so they are not affected.
+    """
+    if sys.platform == "win32":
+        return
+
+    def on_before_show():  # the web view exists, the page is not loaded yet
+        from gi.repository import GLib, WebKit2
+        from webview.platforms.gtk import BrowserView
+
+        def apply():
+            view = BrowserView.instances.get(window.uid)
+            if view is not None:
+                view.webview.get_website_data_manager().set_network_proxy_settings(
+                    WebKit2.NetworkProxyMode.NO_PROXY, None)
+            return False  # run once
+
+        GLib.idle_add(apply)  # pywebview calls handlers on a thread; WebKit belongs to GTK's
+
+    window.events.before_show += on_before_show
+
+
+def watch_drops(window):
+    """Linux: remember the files of a drag, because the page cannot tell. Call before webview.start.
+    Returns a function that gives the paths of the last drag, or None on Windows.
+
+    WebKitGTK shows a dragged file to the page as "text/uri-list" with no files in it, and
+    pywebview finds the paths only when the file manager also sends them as plain text. GTK
+    hands over the addresses when the drag enters the window; they are kept here. A drop the
+    page did not take would make WebKit open the file in place of the app: that is refused.
+    """
+    if sys.platform == "win32":
+        return None
+    dragged = []  # addresses (file:///...) of the last drag
+
+    def received(widget, context, x, y, data, info, when):
+        addresses = data.get_uris()
+        if addresses:
+            dragged[:] = addresses
+
+    def decide(view, decision, kind):
+        from gi.repository import WebKit2
+        if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION \
+                and decision.get_navigation_action().get_request().get_uri() in dragged:
+            decision.ignore()
+            return True
+        return False
+
+    def on_before_show():
+        from gi.repository import GLib
+        from webview.platforms.gtk import BrowserView
+
+        def connect():
+            view = BrowserView.instances.get(window.uid)
+            if view is not None:
+                view.webview.connect("drag-data-received", received)
+                view.webview.connect("decide-policy", decide)
+            return False  # run once
+
+        GLib.idle_add(connect)
+
+    def paths():
+        from gi.repository import Gio
+        found = [Gio.File.new_for_uri(address).get_path() for address in dragged]
+        return [path for path in found if path]  # None: a web link, or a place with no path
+
+    window.events.before_show += on_before_show
+    return paths
+
+
 # ---------------------------------------------------------------------- main
 
 def main(argv=None, scenario=None):
@@ -425,9 +540,14 @@ def main(argv=None, scenario=None):
         background_color=BACKGROUND[theme], text_select=True,
         **({"x": -6000, "y": -6000, "focus": False} if offscreen else {}))
     api._window = window
+    ignore_system_proxy(window)
+    dropped_paths = watch_drops(window)
     sender = Sender(window, outbox)
 
     def on_drop(event):
+        if dropped_paths:
+            controller.add_files(dropped_paths())
+            return
         files = event.get("dataTransfer", {}).get("files", [])
         controller.add_files([item.get("pywebviewFullPath") for item in files])
 
