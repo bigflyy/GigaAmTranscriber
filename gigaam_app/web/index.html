@@ -36,9 +36,9 @@
     <section id="view-empty" class="view empty">
       <div class="drop-target">
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-        <p class="drop-title">Перетащите сюда аудио, видео или файл .gigaam</p>
+        <p class="drop-title">Перетащите сюда аудио, видео или файл .transcript</p>
         <p class="muted">Аудио и видео распознаются по очереди, текст сохраняется рядом с каждым файлом.
-          Файл .gigaam, которым с вами поделились, откроется сразу.</p>
+          Файл .transcript, которым с вами поделились, откроется сразу.</p>
         <button id="add-empty" class="primary big" type="button">Выбрать файлы</button>
       </div>
     </section>
@@ -277,7 +277,7 @@
 </div>
 
 <div id="drop-overlay" class="drop-overlay" hidden>
-  <div>Отпустите, чтобы добавить аудио, видео или .gigaam</div>
+  <div>Отпустите, чтобы добавить аудио, видео или .transcript</div>
 </div>
 
 <!-- Download of a model that is not bundled: question, then progress. -->
@@ -303,6 +303,16 @@
   <div class="dialog-actions">
     <button id="confirm-close-no" class="primary" type="button">Не закрывать</button>
     <button id="confirm-close-yes" class="danger" type="button">Закрыть</button>
+  </div>
+</dialog>
+
+<!-- Before an action that loses work (owner 2026-12-29): what is going to happen, and the action's own name on the button. -->
+<dialog id="sure" class="dialog" aria-labelledby="sure-title" aria-describedby="sure-text">
+  <h2 id="sure-title"></h2>
+  <p id="sure-text"></p>
+  <div class="dialog-actions">
+    <button id="sure-no" type="button">Отмена</button>
+    <button id="sure-yes" class="danger" type="button"></button>
   </div>
 </dialog>
 
@@ -347,6 +357,7 @@
   <label class="inline" for="speaker-count">Сколько людей говорит:
     <select id="speaker-count"></select></label>
   <p id="speaker-found" class="hint" hidden></p>
+  <p id="speaker-again" class="hint" hidden>Нынешние имена и разделение по говорящим заменятся новыми. Отменить: Ctrl+Z.</p>
   <p class="hint">Если число известно, укажите его: так точнее. Иначе модель посчитает сама.</p>
   <div class="dialog-actions">
     <button id="speaker-search-cancel" type="button">Отмена</button>
@@ -366,7 +377,7 @@
   </div>
 </dialog>
 
-<!-- A finished recording as one .gigaam file (owner 2026-12-28): what to send, the progress, the result. -->
+<!-- A finished recording as one .transcript file (owner 2026-12-28): what to send, the progress, the result. -->
 <dialog id="share" class="dialog" aria-labelledby="share-title">
   <h2 id="share-title">Поделиться записью</h2>
   <div id="share-ask">

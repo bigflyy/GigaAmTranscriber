@@ -5,7 +5,7 @@ where the audio was, how it ended, which transcript files were written, and the
 whole transcript with word times, so the text shows and more formats can be
 written after a restart without recognising the file again. Removing a file from
 the list deletes its entry here, never the transcript files beside the audio. The sound of
-a recording received as a .gigaam file (share.py) lies here too, as KEY.opus.
+a recording received as a .transcript file (share.py) lies here too, as KEY.opus.
 
 Files are read once at start-up. A damaged entry is skipped, not fatal.
 """

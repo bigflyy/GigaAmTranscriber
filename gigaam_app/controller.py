@@ -39,7 +39,7 @@ from .voices import phrases
 MEDIA_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".opus", ".flac", ".aac", ".wma", ".mp4", ".mkv",
                   ".mov", ".avi", ".webm"}
 # pywebview takes only letters and spaces before the bracket.
-FILE_DIALOG_TYPES = ("Аудио и видео или записи GigaAM ("
+FILE_DIALOG_TYPES = ("Аудио и видео или файлы transcript ("
                      + ";".join("*" + suffix for suffix in [*sorted(MEDIA_SUFFIXES), share.SUFFIX]) + ")",
                      "Все файлы (*.*)")
 
@@ -250,7 +250,7 @@ class QueuedFile:
     changes: UndoStack = field(default_factory=UndoStack)  # for undo and redo, not kept after closing
     speaker_error: str = ""      # why the last speaker search failed (plan 07), shown under the text
     title: str = ""              # the name the user gave it; empty: the file's own name
-    received: str = ""           # it came as a .gigaam file (share.py): what tells it from others
+    received: str = ""           # it came as a .transcript file (share.py): what tells it from others
     sound: Path = None           # the sound of a received recording; None: the file had only text
 
     @property
@@ -323,8 +323,8 @@ class Controller:
         self.audio_copies = {}       # source Path -> playable copy Path
         self.audio_jobs = {}         # source Path -> running ffmpeg process
         self.probe_jobs = queue.Queue()
-        self.sharing = None          # the .gigaam file being written (dict), see share_file
-        self.shared = None           # the .gigaam file written last
+        self.sharing = None          # the .transcript file being written (dict), see share_file
+        self.shared = None           # the .transcript file written last
         self.share_thread = None
         self.startup_error = ""
         try:
@@ -555,9 +555,9 @@ class Controller:
 
     def add_files(self, paths):
         """Add files (or the media files directly inside dropped folders). Files without
-        sound are not added; one notice names them. A .gigaam file is a finished recording from
+        sound are not added; one notice names them. A .transcript file is a finished recording from
         somebody else: it opens at once. Returns how many were added."""
-        shared = []          # .gigaam files
+        shared = []          # .transcript files
         candidates = []      # (path, needs the sound check): folder contents pass by extension
         missing = []
         empty_folders = []
@@ -618,7 +618,7 @@ class Controller:
         return added + len(received)
 
     def _receive(self, path, notes):
-        """Open a .gigaam file: the new item, or the one already in the list when the same
+        """Open a .transcript file: the new item, or the one already in the list when the same
         recording was opened before (its edits stay). None, with a note, when it cannot be."""
         key = new_key()
         sound = None
@@ -666,8 +666,8 @@ class Controller:
 
     @staticmethod
     def _received_source(path):
-        """The name the text files of a received recording are made from, beside the .gigaam file.
-        Not its own: talk.gigaam lies easily beside the user's talk.m4a and talk-transcript.txt."""
+        """The name the text files of a received recording are made from, beside the .transcript file.
+        Not its own: talk.transcript lies easily beside the user's talk.m4a and talk-transcript.txt."""
         number, source = 1, path.with_name(f"{path.stem} (получено){path.suffix}")
         while any(name.exists() for partial in (False, True)
                   for name in output_paths(source, FORMATS, partial=partial).values()):
@@ -847,14 +847,14 @@ class Controller:
         return {"name": name, "sound": there, "size": "меньше 1 МБ" if size < 1024 ** 2 else f"около {size_text(size)}"}
 
     def folder_of(self, file_id):
-        """The folder of a file, where its .gigaam file is offered to go; empty when it is gone."""
+        """The folder of a file, where its .transcript file is offered to go; empty when it is gone."""
         with self.lock:
             item = self._find(file_id)
             folder = item.path.parent if item is not None else None
         return str(folder) if folder is not None and folder.is_dir() else ""
 
     def share_file(self, file_id, target, name, with_sound):
-        """Write a finished recording into one .gigaam file (share.py) on a thread. "share"
+        """Write a finished recording into one .transcript file (share.py) on a thread. "share"
         messages follow: {"id", "phase": "running" ("done", "total" in seconds), "done" ("name",
         "size"), "failed" ("text") or "stopped"}."""
         target = Path(target)

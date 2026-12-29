@@ -93,7 +93,7 @@ the text hides the marks, and **Настройки** can colour every word from 
 red by confidence instead. **Копировать** copies the text as shown; its arrow offers
 **Копировать для ИИ**, the text in the `llm` format, ready to paste into a chat with an AI model.
 
-**Экспорт** -> **Поделиться записью...** saves a finished recording as one `.gigaam` file for
+**Экспорт** -> **Поделиться записью...** saves a finished recording as one `.transcript` file for
 another person: the text with your corrections, the speaker names, the word times and marks,
 and, if you want, the sound compressed for speech (a 2 h recording: about 30 MB; the text
 alone: under 1 MB). It does not contain the folders of your computer. They drop it onto their GigaAM

@@ -549,7 +549,7 @@ def choose(js, anchor, item):
 
 
 def share_steps(js, window, control, item, shoot):
-    """Plan 13: rename the short file, save it as one .gigaam file, open that file (with the sound
+    """Plan 13: rename the short file, save it as one .transcript file, open that file (with the sound
     and without it), then put everything back for the later steps."""
     asked = []
 
@@ -578,14 +578,14 @@ def share_steps(js, window, control, item, shoot):
             shoot(f"04c-share-{name}")
             js("$('share-go').click()")
             wait(lambda: not js("$('share-done').hidden"), 60, "shared file")
-            check(f"the file is written ({name})", (folder / f"Shared {name}.gigaam").is_file(),
+            check(f"the file is written ({name})", (folder / f"Shared {name}.transcript").is_file(),
                   js("$('share-file').textContent"))
             shoot(f"04d-share-done-{name}")
             js("$('share-close').click()")
         check("the dialogs' filters are valid", all(parse_file_type(kind) for one in asked for kind in one["file_types"]))
         lines = js("$('text').textContent")
         for name in ("sound", "text"):
-            control.add_files([str(folder / f"Shared {name}.gigaam")])
+            control.add_files([str(folder / f"Shared {name}.transcript")])
             wait(lambda: js("$('file-name').textContent") == f"Shared {name}", 10, "received recording")
             wait(lambda: js("$('text').textContent") == lines, 10, "its text")
             check(f"a received recording opens at once with the same text ({name})", js("$('text').textContent") == lines
@@ -868,6 +868,15 @@ def speaker_steps(js, control, item, shoot):
     wait(lambda: js("$('speaker-chips').querySelectorAll('.spk-chip').length") == 2, 10, "chips follow")
     # A chip's menu merges the new speaker into Anna.
     choose(js, "$('speaker-chips').querySelectorAll('.spk-chip')[1]", "merge-0")
+    check("a merge asks first and says what happens", wait(lambda: js("$('sure').open"), 5, "merge question")
+          and "станут репликами «Anna»" in js("$('sure-text').textContent"), js("$('sure-text').textContent"))
+    shoot("04k-merge-question")
+    js("$('sure-no').click()")
+    time.sleep(0.3)
+    check("Otmena merges nothing", {w.speaker for s in item.segments for w in s.words} == {0, 2}
+          and not js("$('sure').open"))
+    choose(js, "$('speaker-chips').querySelectorAll('.spk-chip')[1]", "merge-0")
+    js("$('sure-yes').click()")
     wait(lambda: all(w.speaker == 0 for s in item.segments for w in s.words), 10, "merged")
     wait(lambda: js("$('text').querySelectorAll('.spk').length") == 1, 10, "one label after the merge")
     check("a chip explains its percentage", "времени речи" in js("$('speaker-chips').querySelector('.spk-chip').title"),
@@ -906,6 +915,18 @@ def speaker_steps(js, control, item, shoot):
     check("selected words go to a new speaker", item.segments[0].words[-3].speaker == 0
           and item.result.speakers[1] == "Говорящий 2", [w.speaker for w in item.segments[0].words])
     wait(lambda: js("$('text').querySelectorAll('.spk').length") >= 2, 10, "words split on the page")
+    # "Next turn" in a chip's menu goes through the speaker's turns and round again (owner 2026-12-29).
+    control.set_words_speaker(item.id, (0, 4), (0, 5))  # a turn of its own between Anna's
+    wait(lambda: js("$('text').querySelectorAll('.spk').length") >= 3, 10, "three turns")
+    seen = []
+    for _ in range(3):
+        choose(js, "$('speaker-chips').querySelector('.spk-chip')", "next-turn")
+        seen.append(js("[...$('text').querySelectorAll(`.spk[data-speaker='0']`)].indexOf(document.activeElement)"))
+    turns = js("$('text').querySelectorAll(`.spk[data-speaker='0']`).length")
+    check("next turn goes on from the turn it showed", turns >= 2 and seen == [n % turns for n in range(seen[0], seen[0] + 3)],
+          f"{seen} of {turns}")
+    control.undo(item.id)
+    wait(lambda: js("$('text').querySelectorAll('.spk').length") == 2, 10, "the turn taken back")
     # The switch hides the names and chips; the copy then has no names; on again brings them back.
     js("$('show-speakers').click()")
     wait(lambda: js("$('text').querySelectorAll('.spk').length") == 0, 5, "names hidden")
@@ -1106,11 +1127,18 @@ def scenario(window, control, long_audio, short_audio, shoot, whisper=False, fas
 
         # Retry the short file, remove the cancelled one.
         choose(js, "$('more-button')", "retry")
+        check("recognising again asks first", js("$('sure').open"), js("$('sure-text').textContent"))
+        shoot("07c-retry-question")
+        js("$('sure-yes').click()")
         wait(lambda: control.files[1].state == "running", 10, "retry started")
         wait(lambda: control.files[1].state == "done", 120, "retry done")
         wait(lambda: js("document.querySelectorAll('#files li')[1].classList.contains('done')"), 10, "page shows done")
         check("retry finished", control.files[1].state == "done")
         js("document.querySelectorAll('#files li')[0].querySelector('.remove').click()")
+        check("removing asks first", wait(lambda: js("$('sure').open"), 5, "remove question") and len(control.files) == 2,
+              js("$('sure-text').textContent"))
+        shoot("04z-remove-question")
+        js("$('sure-yes').click()")
         wait(lambda: js("document.querySelectorAll('#files li').length") == 1, 10, "removed")
         check("remove", js("document.querySelectorAll('#files li').length") == 1)
 

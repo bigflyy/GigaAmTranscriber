@@ -11,7 +11,7 @@ const ICONS = {
   done: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>',
   failed: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 6v7M12 17.5v.5"/></svg>',
   cancelled: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>',
-  // A recording received as a .gigaam file.
+  // A recording received as a .transcript file.
   received: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v13M6 13l6 6 6-6"/></svg>',
   remove: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
 };
@@ -198,9 +198,45 @@ function select(id, byUser) {
   renderMain();
 }
 
+let sureAnswer = null;  // resolves the question on screen
+
+function askSure(title, text, action) {
+  // Before an action that loses work (owner 2026-12-29). True when the user chose the action.
+  $('sure-title').textContent = title;
+  $('sure-text').textContent = text;
+  $('sure-yes').textContent = action;
+  $('sure').showModal();
+  $('sure-no').focus();  // Enter does nothing by accident
+  return new Promise((resolve) => { sureAnswer = resolve; });
+}
+
+function closeSure(yes) {
+  const answer = sureAnswer;
+  sureAnswer = null;
+  if ($('sure').open) $('sure').close();
+  if (answer) answer(yes);
+}
+
+async function retryFile(id) {
+  const file = fileById(id);
+  if (!file) return;
+  if (file.segments && !(await askSure('Распознать снова?',
+    `Новый текст записи «${file.name}» заменит нынешний. Исправления и имена говорящих пропадут, `
+    + 'сохранённые тексты перезапишутся. Отменить это нельзя.', 'Распознать снова'))) return;
+  state.followRunning = true;
+  call('retry', id);
+}
+
 async function removeFile(id) {
   const file = fileById(id);
-  if (!file || !file.can_remove) return;
+  if (!file || !file.can_remove || $('sure').open) return;
+  if (file.segments) {
+    const stays = file.received
+      ? 'Файл .transcript и сохранённые тексты останутся на диске, но ваши правки, сделанные здесь, в файл .transcript не попадут.'
+      : 'Сама запись и сохранённые тексты останутся на диске.';
+    if (!(await askSure('Убрать из списка?', `Запись «${file.name}» пропадёт из GigaAM вместе с исправлениями и именами `
+      + `говорящих. ${stays} Отменить это нельзя.`, 'Убрать'))) return;
+  }
   await call('remove', id);
 }
 
@@ -394,8 +430,8 @@ function fileItems(file) {
                action: () => call('set_subtitles_without_punctuation', file.id, !plain) });
   items.push({ id: 'show-folder', label: 'Показать в папке', action: () => call('show_folder', file.id) });
   items.push('sep', { heading: 'Чтобы открыть в GigaAM' },
-             { id: 'share', label: 'Поделиться записью...', side: 'GIGAAM',
-               hint: file.sound ? 'один файл: текст, правки, имена и звук' : 'один файл: текст, правки и имена',
+             { id: 'share', label: 'Поделиться записью...',
+               hint: file.sound ? 'один файл .transcript: текст, правки, имена и звук' : 'один файл .transcript: текст, правки и имена',
                action: () => openShare(file.id) });
   return items;
 }
@@ -424,7 +460,7 @@ async function saveRenameFile() {
   await call('rename_file', id, $('rename-name').value);
 }
 
-// ---- one .gigaam file to give to somebody (controller.share_file)
+// ---- one .transcript file to give to somebody (controller.share_file)
 
 let sharing = null;  // {id, phase: 'ask' | 'choosing' (the system's save dialog) | 'running' | 'done'}
 
@@ -518,7 +554,7 @@ function moreItems(file) {
   }
   const tail = [];
   if (file.can_retry && file.segments) {
-    tail.push({ id: 'retry', label: 'Распознать снова', action: () => { state.followRunning = true; call('retry', file.id); } });
+    tail.push({ id: 'retry', label: 'Распознать снова', action: () => retryFile(file.id) });
   }
   if (file.can_remove) tail.push({ id: 'remove', label: 'Убрать из списка', action: () => removeFile(file.id) });
   if (items.length && items[items.length - 1] !== 'sep' && tail.length) items.push('sep');
@@ -863,6 +899,9 @@ function mergeItems(fileId, speaker) {
     items.push({ id: `merge-${entry.index}`, dot: entry.index, label: entry.name,
                  hint: `все реплики станут «${entry.name}»`,
                  action: async () => {
+                   const name = speakerName(fileId, speaker);
+                   if (!(await askSure('Объединить говорящих?', `Все реплики «${name}» станут репликами «${entry.name}», `
+                     + `имя «${name}» исчезнет. Отменить можно через Ctrl+Z, пока окно не закрыто.`, 'Объединить'))) return;
                    if (await call('merge_speakers', fileId, speaker, entry.index)) {
                      toast('Говорящие объединены. Отменить: Ctrl+Z');
                    }
@@ -919,15 +958,22 @@ function chipItems(fileId, speaker) {
           ...mergeItems(fileId, speaker)];
 }
 
+let shownTurn = null;  // {label, top}: where nextTurn went last, and how far the text was scrolled then
+
 function nextTurn(speaker) {
-  // The first name of this speaker below the top of the text, or the first one again.
+  // The first name of this speaker below the top of the text, or the first one again. While the
+  // text stays where the last jump left it, the one after that: the name it went to is still
+  // below the top, and near the end the text cannot scroll further (owner 2026-12-29: a second
+  // press "does nothing").
   const text = $('text');
   const labels = [...text.querySelectorAll(`.spk[data-speaker="${speaker}"]`)];
   if (!labels.length) return;
   const top = text.getBoundingClientRect().top + 8;
-  const next = labels.find((label) => label.getBoundingClientRect().top > top) || labels[0];
+  const at = shownTurn && Math.abs(text.scrollTop - shownTurn.top) < 2 ? labels.indexOf(shownTurn.label) : -1;
+  const next = (at >= 0 ? labels[at + 1] : labels.find((label) => label.getBoundingClientRect().top > top)) || labels[0];
   next.scrollIntoView({ block: 'start' });
   text.scrollTop -= 12;
+  shownTurn = { label: next, top: text.scrollTop };
   next.classList.remove('flash');
   void next.offsetWidth;  // restart the animation
   next.classList.add('flash');
@@ -1011,6 +1057,7 @@ function openSpeakerSearch(fileId) {
   // Owner (2026-11-09): with a number of one's own, the model's count is still worth seeing.
   $('speaker-found').hidden = !found;
   $('speaker-found').textContent = found ? `В прошлый раз модель насчитала сама: ${speakersWord(found)}.` : '';
+  $('speaker-again').hidden = !((file.speakers && file.speakers.names) || []).length;
   $('speaker-search').showModal();
   $('speaker-count').focus();
 }
@@ -2112,7 +2159,7 @@ $('open-settings').addEventListener('click', () => setView(state.view === 'setti
 $('close-settings').addEventListener('click', () => setView('file'));
 $('banner-close').addEventListener('click', () => { $('banner').hidden = true; });
 $('file-cancel').addEventListener('click', () => state.selected && call('cancel', state.selected));
-$('file-retry').addEventListener('click', () => { state.followRunning = true; call('retry', state.selected); });
+$('file-retry').addEventListener('click', () => retryFile(state.selected));
 $('copy').addEventListener('click', () => copyText(false));
 $('copy-more').addEventListener('click', () => openMenu($('copy-more'), copyItems()));
 $('files-button').addEventListener('click', () => {
@@ -2306,6 +2353,9 @@ $('fix').addEventListener('click', (event) => {
   if (!edited) $('fix').close();
 });
 
+$('sure-no').addEventListener('click', () => closeSure(false));
+$('sure-yes').addEventListener('click', () => closeSure(true));
+$('sure').addEventListener('close', () => { if (!$('sure').open) closeSure(false); });  // Esc
 $('rename-cancel').addEventListener('click', () => $('rename').close());
 $('rename-save').addEventListener('click', saveRenameFile);
 $('rename-name').addEventListener('keydown', (event) => {

@@ -359,11 +359,11 @@ class Api:
         return self._controller.share_info(file_id)
 
     def share_file(self, file_id, name, with_sound):
-        """Ask where to save, then write the .gigaam file; False when the user closed the dialog."""
+        """Ask where to save, then write the .transcript file; False when the user closed the dialog."""
         import webview
         chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, directory=self._controller.folder_of(file_id),
                                                  save_filename=share.file_name(name),
-                                                 file_types=(f"Запись GigaAM (*{share.SUFFIX})",))
+                                                 file_types=(f"Запись с текстом (*{share.SUFFIX})",))
         if not chosen:
             return False
         target = Path(chosen if isinstance(chosen, str) else chosen[0])

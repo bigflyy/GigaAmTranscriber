@@ -1,4 +1,4 @@
-"""One file to give a finished recording to somebody else (owner 2026-12-28): NAME.gigaam.
+"""One file to give a finished recording to somebody else (owner 2026-12-28): NAME.transcript.
 
 It is a ZIP archive with recording.json (the text with its corrections, word times, doubts,
 offers and speaker names) and, if wanted, the sound as sound.opus. It holds no folder names of the sender and no voice prints.
@@ -26,7 +26,8 @@ from .asr import Word
 from .engine import Segment, Transcript
 from .paths import replace_file
 
-SUFFIX = ".gigaam"
+# Not the name of a model or of this app: Whisper makes the text too, and other apps may open it (owner 2026-12-29).
+SUFFIX = ".transcript"
 VERSION = 1
 TEXT = "recording.json"
 SOUND = "sound.opus"
@@ -69,7 +70,7 @@ def file_name(name):
 
 
 def free_path(path):
-    """path, or "NAME (2).gigaam" and so on when such a file is there already."""
+    """path, or "NAME (2).transcript" and so on when such a file is there already."""
     path = Path(path)
     number, free = 1, path
     while free.exists():
@@ -84,7 +85,7 @@ def text_data(name, state, duration, transcript):
     """recording.json as bytes."""
     content = asdict(transcript)
     content["source"] = ""       # the sender's folders are nobody's business
-    return json.dumps({"format": "gigaam-recording", "version": VERSION, "name": clean_name(name),
+    return json.dumps({"format": "transcript-recording", "version": VERSION, "name": clean_name(name),
                        "state": state, "duration": duration, "transcript": content},
                       ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
@@ -99,7 +100,7 @@ def write(target, text, sound=None, stop=lambda: False):
     if len(text) > MAX_TEXT:
         raise ValueError("запись слишком длинная")
     target = Path(target)
-    handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=".gigaam-", suffix=".tmp")
+    handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=".transcript-", suffix=".tmp")
     os.close(handle)
     try:
         with zipfile.ZipFile(temporary, "w", allowZip64=True) as archive:
@@ -215,16 +216,16 @@ def read(path):
         with zipfile.ZipFile(path) as archive:
             members = {info.filename: info for info in archive.infolist()}
             if TEXT not in members or members[TEXT].file_size > MAX_TEXT:
-                raise ShareError("это не запись GigaAM")
+                raise ShareError("это не файл .transcript")
             with archive.open(members[TEXT]) as stream:
                 raw = stream.read(MAX_TEXT + 1)
         if len(raw) > MAX_TEXT:
-            raise ShareError("это не запись GigaAM")
+            raise ShareError("это не файл .transcript")
         data = json.loads(raw.decode("utf-8"))
-        if not isinstance(data, dict) or data.get("format") != "gigaam-recording":
-            raise ShareError("это не запись GigaAM")
+        if not isinstance(data, dict) or data.get("format") != "transcript-recording":
+            raise ShareError("это не файл .transcript")
         if _whole(data["version"], 1, 10 ** 6) > VERSION:
-            raise ShareError("она сохранена в более новой версии GigaAM, обновите программу")
+            raise ShareError("он сохранён в более новой версии программы, обновите её")
         state = data["state"]
         if state not in ("done", "cancelled"):
             raise ValueError("state")
