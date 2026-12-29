@@ -1,32 +1,25 @@
-# GigaAM Transcriber v0.10.0
+# GigaAM Transcriber v0.11.0
 
-**On Linux, GigaAM now runs on the video card.** The Windows app gets two fixes.
+**Share a recording with somebody else as one file,** and undo a mistake.
 
-- **An installer for Ubuntu.** Download `GigaAmTranscriber-v0.10.0-ubuntu-x64.deb` and open it: FFmpeg and
-  WebKitGTK are installed by themselves, and the app appears in the menu. For Ubuntu 24.04 and
-  later; the `.tar.gz` stays for other systems.
-- **About 4 times faster on Linux.** An 87-minute lecture takes 28.5 s on a laptop RTX 4070; five
-  minutes of it take 1.9 s instead of 7.3 s on the laptop's Ryzen 7 7840HS. The text is the same, word for word.
-- **No CUDA needed.** It uses Vulkan, which comes with the usual video card driver, through ONNX
-  Runtime's WebGPU plugin. The unpacked app is about 33 MB larger.
-- **Which cards:** **Авто** uses a separate video card. Only an NVIDIA RTX 4070 (laptop) was tested; other
-  NVIDIA, AMD and Intel cards should work, please report if yours does not. On integrated graphics
-  GigaAM was slower than on the processor, so **Авто** stays on the processor there.
-- **If the card fails** or its memory is full (GigaAM takes up to about 5 GB), **Авто** goes on with
-  the processor, also in the middle of a file.
-- **Suggestions from Whisper start by themselves on Linux too** after a file read on the card,
-  once Whisper is downloaded.
-- **Fixed: weak video cards on Windows.** When the card stops responding, **Авто** now goes on with the
-  processor. Before, the file failed, and in some cases a part of the text could be missing without a message.
-- **Fixed: a stopped file no longer replaces a full transcript.** After **Отмена** the finished part is
-  saved as `name-transcript-partial.txt`. Before, it overwrote the text of an earlier full run.
-- **Fixed: the page jumped up in the settings.** On Linux a click on a device or on the marks of doubtful
-  words could push the top of the window out of view and leave its lower half empty.
-- Speakers are still found on the processor on Linux: the card was no faster there.
+- **Share a recording.** **Экспорт** -> **Поделиться записью...** saves one `.transcript` file: the text with your
+  corrections, the speaker names and, if you want, the sound. The other person drops it onto their GigaAM (0.11.0 or
+  later) and reads and listens at once; nothing is recognised again. A 2-hour recording takes about 30 MB with sound,
+  less than 1 MB without.
+- **Rename a recording** in the list (**...** -> **Переименовать...**). The file on the disk keeps its name.
+- **Undo and redo** changes to the text and the speakers with Ctrl+Z and Ctrl+Shift+Z, until the window is closed.
+- **Listen to a speaker.** **Послушать голос** in a speaker's menu plays a short phrase where only they talk, so you know
+  whom you are naming or merging.
+- **A question before work is lost:** merging speakers, removing a recording and recognising it again now ask first.
+- The **Файлы** button is now called **Экспорт**. The speakers' percentages always add up to 100.
+- **Fixed: "Следующая реплика" stood still.** It now goes on to the speaker's next reply with each press.
+- **Fixed on Linux:** the sound did not play while a VPN or proxy was on; files dropped onto the window were not added;
+  the volume slider jumped back.
+- **Fixed:** the pictures on the buttons were off centre on some computers.
 
 ## Windows
 
-`GigaAmTranscriber-v0.10.0-windows-x64.zip` (about 625 MB): unzip it anywhere and
+`GigaAmTranscriber-v0.11.0-windows-x64.zip` (about 625 MB): unzip it anywhere and
 run `GigaAmTranscriber.exe`; `gigaam-cli.exe` beside it is the command line. GigaAM v4 RNNT
 and FFmpeg are inside; GigaAM uses any DirectX 12 GPU through DirectML, Whisper any Vulkan GPU,
 both with the CPU as fallback. The EXEs are not code-signed, so Windows SmartScreen may ask
@@ -35,11 +28,11 @@ automatically.
 
 ## Linux
 
-**Ubuntu 24.04 and later, Debian 13:** `GigaAmTranscriber-v0.10.0-ubuntu-x64.deb` (about 565 MB). Open it, or run
+**Ubuntu 24.04 and later, Debian 13:** `GigaAmTranscriber-v0.11.0-ubuntu-x64.deb` (about 565 MB). Open it, or run
 
-    sudo apt install ./GigaAmTranscriber-v0.10.0-ubuntu-x64.deb
+    sudo apt install ./GigaAmTranscriber-v0.11.0-ubuntu-x64.deb
 
-**Other systems:** `GigaAmTranscriber-v0.10.0-linux-x64.tar.gz` (about 570 MB). Unpack it and run
+**Other systems:** `GigaAmTranscriber-v0.11.0-linux-x64.tar.gz` (about 570 MB). Unpack it and run
 `./GigaAmTranscriber/GigaAmTranscriber`. The system must have glibc 2.39 or newer (for example Fedora 40
 and later), FFmpeg and, for the window, WebKitGTK 4.1:
 
@@ -51,9 +44,9 @@ through Vulkan, with the processor as fallback.
 
 ## Downloads
 
-- `GigaAmTranscriber-v0.10.0-windows-x64.zip` - Windows app.
-- `GigaAmTranscriber-v0.10.0-ubuntu-x64.deb` - Linux app, installer for Ubuntu and Debian.
-- `GigaAmTranscriber-v0.10.0-linux-x64.tar.gz` - Linux app for other systems.
+- `GigaAmTranscriber-v0.11.0-windows-x64.zip` - Windows app.
+- `GigaAmTranscriber-v0.11.0-ubuntu-x64.deb` - Linux app, installer for Ubuntu and Debian.
+- `GigaAmTranscriber-v0.11.0-linux-x64.tar.gz` - Linux app for other systems.
 - `THIRD_PARTY_LICENSES.zip` - licences of the bundled components, one folder per app
   (`windows/`, `linux/`; also inside the app folders).
 - `FFmpeg-8.0.1-source.zip` - source of the FFmpeg build in the Windows app (GPLv3).

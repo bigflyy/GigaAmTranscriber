@@ -21,14 +21,14 @@ and about 25 s on the CPU; see [BENCHMARK.md](BENCHMARK.md).
 
 ## Downloads
 
-- **Windows:** [`GigaAmTranscriber-v0.10.0-windows-x64.zip`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+- **Windows:** [`GigaAmTranscriber-v0.11.0-windows-x64.zip`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
   (about 600 MB, 920 MB unpacked). Unzip it anywhere and run `GigaAmTranscriber.exe`.
   No Python, CUDA or FFmpeg is needed; GigaAM v4 RNNT is inside (GigaAM v4 CTC, the GigaAM v3
   models and Whisper are downloads of 425-547 MB the first time one is chosen).
-- **Ubuntu 24.04 or later:** [`GigaAmTranscriber-v0.10.0-ubuntu-x64.deb`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+- **Ubuntu 24.04 or later:** [`GigaAmTranscriber-v0.11.0-ubuntu-x64.deb`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
   (about 540 MB). Open it and press Install: it installs FFmpeg and WebKitGTK by itself and adds the
   app to the menu and `gigaam-cli` to the command line.
-- **Other Linux:** [`GigaAmTranscriber-v0.10.0-linux-x64.tar.gz`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
+- **Other Linux:** [`GigaAmTranscriber-v0.11.0-linux-x64.tar.gz`](https://github.com/bigflyy/GigaAmTranscriber/releases/latest)
   (about 530 MB, 880 MB unpacked). Unpack it and run `./GigaAmTranscriber/GigaAmTranscriber`.
   GigaAM and Whisper run on a separate video card (NVIDIA, AMD) through Vulkan, else on the CPU;
   only the RTX 4070 was tested. The system must have glibc 2.39 or newer (Ubuntu 24.04,
